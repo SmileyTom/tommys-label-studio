@@ -140,8 +140,9 @@ curl -X POST http://HOST:8090/api/print -H 'Content-Type: application/json' -d '
 
 ### Beispiel: Home Assistant
 
-Ein HA-Skript mit Geräteauswahl, das über `POST /api/ha/print` ein Etikett für das gewählte Gerät druckt (Name, Raum,
-IP, MAC usw. holt Label Studio selbst aus HA): siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+Ein HA-Skript mit Geräteauswahl übergibt den Druckauftrag über einen Text-Helfer, den Label Studio beobachtet. Das
+funktioniert ohne YAML-Änderung, ohne HA-Neustart und mit einem Token ohne Adminrechte. Name, Raum, IP, MAC usw. holt
+Label Studio selbst aus HA. Anleitung: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
 ## Druckverhalten
 

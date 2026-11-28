@@ -205,3 +205,111 @@ def test_bluetooth_twin_is_merged_and_private_ip_preferred():
     devs = {d.id: d for d in normalize(DEVICES + [twin, gw], AREAS, FLOORS, ents, sts, ENTRIES)}
     assert "dev_ble" not in devs and "dev_ble" in devs["dev_shelly"].merged_ids
     assert devs["dev_gw"].ip == "192.168.1.254"      # private LAN address beats the public WAN address
+
+
+# --------------------------------------------------------------------------- printing triggered from HA
+
+ENTITY = "input_text.label_studio_druckauftrag"
+REQUEST = json.dumps({"device_ids": ["dev_shelly_unifi"], "copies": 2, "t": "1"})
+
+
+@pytest.fixture()
+def fake_ha_entities():
+    """Fake HA: answers subscribe_entities with an initial snapshot (old value, must NOT print) and then
+    the same change twice (same context – must print once)."""
+    from websockets.sync.server import serve
+    received: list[dict] = []
+    opts = {"entity_exists": True}
+    responses = {"config/device_registry/list": DEVICES, "config/area_registry/list": AREAS,
+                 "config/floor_registry/list": FLOORS, "config/entity_registry/list": ENTITIES,
+                 "get_states": STATES, "config_entries/get": ENTRIES}
+
+    def handler(ws):
+        ws.send(json.dumps({"type": "auth_required"}))
+        json.loads(ws.recv())
+        ws.send(json.dumps({"type": "auth_ok", "ha_version": "2026.11.3"}))
+        for raw in ws:
+            msg = json.loads(raw)
+            if msg["type"] == "subscribe_entities":
+                assert msg["entity_ids"] == [ENTITY]
+                ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True, "result": None}))
+                snap = {ENTITY: {"s": json.dumps({"device_ids": ["dev_ap"], "t": "old"}), "c": "OLD"}} \
+                    if opts["entity_exists"] else {}
+                ws.send(json.dumps({"id": msg["id"], "type": "event", "event": {"a": snap}}))
+                if opts["entity_exists"]:
+                    change = {"id": msg["id"], "type": "event",
+                              "event": {"c": {ENTITY: {"+": {"s": REQUEST, "c": "01CTX", "lc": 1.0}}}}}
+                    ws.send(json.dumps(change))
+                    ws.send(json.dumps(change))
+                    bad = {"id": msg["id"], "type": "event",
+                           "event": {"c": {ENTITY: {"+": {"s": "{kaputt", "c": "02CTX"}}}}}
+                    ws.send(json.dumps(bad))
+            elif msg["type"] == "call_service":
+                received.append(msg)
+                ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True, "result": None}))
+            else:
+                ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True,
+                                    "result": responses[msg["type"]]}))
+
+    server = serve(handler, "127.0.0.1", 0)
+    port = server.socket.getsockname()[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{port}", received, opts
+    server.shutdown()
+
+
+def _wait(cond, timeout=8):
+    import time
+    t = time.time()
+    while time.time() - t < timeout:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _app(tmp_path, monkeypatch, url):
+    monkeypatch.setenv("LS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LS_DRY_RUN", "1")
+    monkeypatch.setenv("LS_HA_URL", url)
+    monkeypatch.setenv("LS_HA_TOKEN", "t")
+    from app.main import create_app
+    return TestClient(create_app())
+
+
+def test_helper_change_prints_once_and_reports_errors(tmp_path, monkeypatch, fake_ha_entities):
+    url, received, _ = fake_ha_entities
+    with _app(tmp_path, monkeypatch, url) as c:
+        assert _wait(lambda: len(received) >= 1)                 # the broken request was reported
+        jobs = c.get("/api/jobs").json()
+        assert jobs["total"] == 1                                 # old value ignored, duplicate change ignored
+        job = jobs["items"][0]
+        assert job["source"] == "homeassistant" and job["request_id"] == "ha-01CTX"
+        assert job["label_count"] == 2 and "Toröffner" in job["title"]
+        assert received[0]["domain"] == "persistent_notification"
+        assert "JSON" in received[0]["service_data"]["message"]
+        assert c.get("/api/ha/status").json()["events"]["state"] == "listening"
+
+
+def test_missing_helper_is_reported(tmp_path, monkeypatch, fake_ha_entities):
+    url, _, opts = fake_ha_entities
+    opts["entity_exists"] = False
+    with _app(tmp_path, monkeypatch, url) as c:
+        assert _wait(lambda: c.get("/api/ha/status").json()["events"]["state"] == "error")
+        assert "existiert" in c.get("/api/ha/status").json()["events"]["error"]
+
+
+def test_parse_request_formats():
+    from app.integrations.homeassistant import parse_request
+    assert parse_request("abc123") == {"device_ids": ["abc123"]}
+    assert parse_request('{"device_ids": ["x"], "copies": 3}')["copies"] == 3
+    assert parse_request("unknown") == {} and parse_request("") == {}
+    with pytest.raises(HAError):
+        parse_request("{nope")
+
+
+def test_request_without_device_is_rejected():
+    from app.api.routes import ha_print_from_event
+    from app.jobs import JobError
+    with pytest.raises(JobError):
+        ha_print_from_event(None, {}, "x")  # type: ignore[arg-type]

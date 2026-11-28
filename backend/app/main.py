@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -16,7 +17,7 @@ from .config import load_config
 from .db import Database
 from .jobs import PrintQueue
 from .printer.service import PrinterService, PrinterSettings
-from .integrations.homeassistant import HAClient, HASettings
+from .integrations.homeassistant import TRIGGER_ENTITY, HAClient, HAPrintListener, HASettings
 from .state import AppState, make_asset_loader, seed_templates
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -38,7 +39,14 @@ def create_app() -> FastAPI:
         st.apply_printer_settings()
         app.state.ls = st
         queue.start()
+        if ha and os.environ.get("LS_HA_LISTEN", "1") != "0":
+            from .api.routes import ha_print_from_event
+            st.ha_events = HAPrintListener(ha.settings, lambda data, rid: ha_print_from_event(st, data, rid),
+                                           os.environ.get("LS_HA_TRIGGER_ENTITY", TRIGGER_ENTITY))
+            st.ha_events.start()
         yield
+        if st.ha_events:
+            st.ha_events.stop()
         queue.stop()
         db.close()
 

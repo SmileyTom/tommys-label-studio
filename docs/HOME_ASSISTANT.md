@@ -4,9 +4,10 @@ Label Studio kann Etiketten für Geräte aus Home Assistant erstellen: Name, Rau
 QR-Code zur Geräteverwaltung. Es gibt zwei Wege:
 
 1. **In Label Studio:** Seite **Geräte**. Geräte suchen, filtern, auswählen, Vorschau prüfen, drucken.
-2. **Aus Home Assistant heraus:** Ein Skript oder eine Automation ruft `POST /api/ha/print` mit der Geräte-ID auf.
+2. **Aus Home Assistant heraus:** Ein Skript mit Geräteauswahl übergibt den Auftrag über einen Text-Helfer (siehe unten).
 
-Label Studio greift dabei **nur lesend** auf Home Assistant zu (Geräte-, Raum-, Etagen- und Entitätsregister sowie Zustände).
+Label Studio liest dabei nur aus Home Assistant (Geräte-, Raum-, Etagen- und Entitätsregister sowie Zustände). Die einzige
+Schreibaktion ist eine Benachrichtigung, wenn ein aus HA angestoßener Druck fehlschlägt.
 
 ## Einrichtung
 
@@ -16,6 +17,7 @@ Label Studio greift dabei **nur lesend** auf Home Assistant zu (Geräte-, Raum-,
 
 | Variable | Beispiel | Bedeutung |
 |---|---|---|
+| `LS_HA_TRIGGER_ENTITY` | `input_text.label_studio_druckauftrag` | optional: Helfer, über den HA-Skripte Druckaufträge übergeben (`LS_HA_LISTEN=0` schaltet das ab) |
 | `LS_HA_URL` | `http://homeassistant.local:8123` | Adresse, unter der Label Studio Home Assistant erreicht |
 | `LS_HA_TOKEN` oder `LS_HA_TOKEN_FILE` | `/run/secrets/ha_token` | Token direkt oder als Datei (empfohlen, z. B. Docker-Secret oder Bind-Mount) |
 | `LS_HA_PUBLIC_URL` | `https://ha.example.org` | optional: Basis-URL für Links zur HA-Geräteseite auf Etiketten |
@@ -47,8 +49,81 @@ Passende Vorlagen: **Home-Assistant-Gerät** (12 mm, mit QR-Code), **Smart-Home-
 
 ## Drucken aus Home Assistant
 
-`rest_command` ist eine reine YAML-Integration. Den Eintrag in `configuration.yaml` aufnehmen (vorher sichern),
-danach unter **Entwicklerwerkzeuge/Tools → YAML** die Konfiguration prüfen und Home Assistant neu starten:
+Label Studio hält eine WebSocket-Verbindung zu Home Assistant und beobachtet einen **Text-Helfer**
+(Standard: `input_text.label_studio_druckauftrag`). Ein Skript schreibt den Druckauftrag hinein, Label Studio
+druckt. Das hat mehrere Vorteile:
+
+- Es funktioniert mit einem Token **ohne Administratorrechte**, denn das Beobachten einer Entität ist auch normalen
+  Benutzern erlaubt. Eigene Ereignisse abonnieren dürfen dagegen nur Administratoren.
+- Keine YAML-Änderung und kein Neustart von Home Assistant nötig.
+- Home Assistant muss Label Studio nicht erreichen können. Die Verbindung geht von Label Studio aus.
+- Jede Änderung trägt eine eindeutige Kontext-ID. Sie dient als Idempotenzschlüssel, ein Auftrag wird also nie
+  doppelt gedruckt. Der beim Start vorhandene Wert löst nie einen Druck aus.
+- Fehler (Gerät unbekannt, falsches Band, Drucker aus …) erscheinen als HA-Benachrichtigung
+  „Etikettendruck fehlgeschlagen“.
+
+### 1. Helfer anlegen
+
+**Einstellungen → Geräte & Dienste → Helfer → Helfer erstellen → Text**: Name `Label Studio Druckauftrag`,
+maximale Länge **255**. Ein anderer Entitätsname ist über `LS_HA_TRIGGER_ENTITY` einstellbar.
+
+### 2. Skript anlegen
+
+In **Einstellungen → Automationen & Szenen → Skripte**, „In YAML bearbeiten“:
+
+```yaml
+alias: Etikett für Gerät drucken
+description: Druckt über Label Studio ein Geräteetikett. Bis zu 4 Geräte pro Aufruf.
+icon: mdi:label-outline
+mode: queued
+fields:
+  geraete:
+    name: Gerät(e)
+    description: Ein oder mehrere Geräte (max. 4)
+    required: true
+    selector:
+      device:
+        multiple: true
+  vorlage:
+    name: Vorlage
+    default: builtin-ha-device
+    selector:
+      select:
+        mode: dropdown
+        options:
+          - {label: "Home-Assistant-Gerät (12 mm, mit QR)", value: builtin-ha-device}
+          - {label: "Smart-Home kompakt (12 mm)", value: builtin-smarthome-mini}
+          - {label: "Netzwerkgerät mit QR (12 mm)", value: builtin-netdev}
+          - {label: "Smart-Home-Gerät (24 mm)", value: builtin-smarthome}
+  exemplare:
+    name: Exemplare
+    default: 1
+    selector:
+      number: {min: 1, max: 10, mode: box}
+sequence:
+  - alias: Druckauftrag an Label Studio übergeben
+    action: input_text.set_value
+    target:
+      entity_id: input_text.label_studio_druckauftrag
+    data:
+      value: >-
+        {{ {'device_ids': ([geraete] if geraete is string else geraete)[:4],
+            'template_id': vorlage | default('builtin-ha-device'),
+            'copies': exemplare | default(1) | int,
+            't': now().timestamp() | round(3) | string} | to_json }}
+```
+
+Der Zeitstempel `t` sorgt dafür, dass sich der Wert bei jedem Lauf ändert. Mit 4 Geräten bleibt der Auftrag unter
+der Grenze von 255 Zeichen, die ein Text-Helfer hat. Für mehr Geräte die Seite **Geräte** in Label Studio
+oder die REST-API verwenden.
+
+Format des Helferwerts: JSON mit `device_ids` (Liste), optional `template_id`, `copies`, `overrides` und `request_id`.
+Eine einzelne Geräte-ID ohne JSON funktioniert auch.
+
+### Alternative: REST
+
+Wer lieber per HTTP auslöst (z. B. aus anderen Systemen), nutzt `POST /api/ha/print`. In Home Assistant geht das per
+`rest_command` (YAML-Integration in `configuration.yaml`, danach `rest_command.reload`):
 
 ```yaml
 rest_command:
@@ -56,60 +131,8 @@ rest_command:
     url: "http://LABEL-STUDIO-HOST:8090/api/ha/print"
     method: POST
     content_type: "application/json"
-    timeout: 20
-    payload: >
-      {"device_ids": {{ device_ids | to_json }},
-       "template_id": "{{ template_id | default('builtin-ha-device') }}",
-       "copies": {{ copies | default(1) | int }},
-       "request_id": "{{ request_id }}"}
+    payload: '{"device_ids": {{ device_ids | to_json }}, "request_id": "{{ request_id }}"}'
 ```
-
-Ein Skript mit Geräteauswahl (in **Einstellungen → Automationen & Szenen → Skripte**, „In YAML bearbeiten“):
-
-```yaml
-alias: Etikett für Gerät drucken
-description: Druckt ein Geräteetikett über Label Studio
-icon: mdi:label-outline
-mode: queued
-fields:
-  device:
-    name: Gerät
-    required: true
-    selector:
-      device: {}
-  copies:
-    name: Exemplare
-    default: 1
-    selector:
-      number: {min: 1, max: 10, mode: box}
-sequence:
-  - action: rest_command.label_studio_print_device
-    data:
-      device_ids: ["{{ device }}"]
-      copies: "{{ copies }}"
-      request_id: "ha-{{ device }}-{{ now().timestamp() | int }}"
-    response_variable: result
-  - if:
-      - condition: template
-        value_template: "{{ result.status != 202 }}"
-    then:
-      - action: persistent_notification.create
-        data:
-          title: Etikettendruck fehlgeschlagen
-          message: "{{ result.content.detail.message | default(result.content) }}"
-```
-
-Das Skript erscheint als Aktion „Etikett für Gerät drucken“. Ein Gerät auswählen, ausführen, und das Etikett kommt
-aus dem Drucker. Die `request_id` sorgt dafür, dass ein versehentlich doppelt ausgelöster Aufruf nicht zweimal druckt.
-
-Ist in Label Studio `LS_API_TOKEN` gesetzt, im `rest_command` zusätzlich den Header ergänzen:
-
-```yaml
-    headers:
-      Authorization: !secret label_studio_token
-```
-
-(mit `label_studio_token: "Bearer <token>"` in `secrets.yaml`).
 
 ## API
 

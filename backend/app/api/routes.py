@@ -491,11 +491,13 @@ def ha_status(s: AppState = Depends(state)):
     if not s.ha or not s.ha.configured:
         return {"configured": False, "connected": False, "message": "Nicht eingerichtet (LS_HA_URL / LS_HA_TOKEN)"}
     from ..integrations.homeassistant import HAError
+    events = s.ha_events.status() if s.ha_events else {"state": "disabled"}
     try:
         _, meta = s.ha.devices()
-        return {"configured": True, "connected": True, "url": s.config.ha_public_url or s.config.ha_url, **meta}
+        return {"configured": True, "connected": True, "url": s.config.ha_public_url or s.config.ha_url,
+                "events": events, **meta}
     except HAError as e:
-        return {"configured": True, "connected": False, "url": s.config.ha_url, "message": str(e)}
+        return {"configured": True, "connected": False, "url": s.config.ha_url, "message": str(e), "events": events}
 
 
 @router.get("/ha/devices", tags=["homeassistant"],
@@ -548,3 +550,22 @@ def ha_print(body: HAPrintIn, s: AppState = Depends(state)):
                                auto_cut=body.auto_cut, half_cut=body.half_cut, chain=body.chain,
                                request_id=body.request_id, force=body.force, source="homeassistant",
                                title=f"HA: {names}"), s)
+
+
+
+def ha_print_from_event(s: AppState, data: dict, request_id: str) -> dict:
+    """Called by the HA listener when a script writes a print request into the helper entity."""
+    ids = data.get("device_ids") or ([data["device_id"]] if data.get("device_id") else [])
+    if isinstance(ids, str):
+        ids = [ids]
+    if not ids:
+        raise JobError("Ereignis ohne device_id", "invalid_event")
+    body = HAPrintIn(device_ids=[str(i) for i in ids][:200],
+                     template_id=str(data.get("template_id") or "builtin-ha-device"),
+                     copies=max(1, min(99, int(data.get("copies") or 1))),
+                     overrides=data.get("overrides") or {}, request_id=request_id)
+    try:
+        return ha_print(body, s)["job"]
+    except HTTPException as e:
+        detail = e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}
+        raise JobError(detail.get("message", "Fehler"), detail.get("code", "error"))

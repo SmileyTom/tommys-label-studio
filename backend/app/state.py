@@ -27,6 +27,7 @@ class AppState:
     printer: PrinterService
     queue: PrintQueue
     ha: HAClient | None = None
+    ha_events: object | None = None   # HAEventListener
 
     def settings(self) -> dict:
         s = {k: {**v, **(self.db.get_setting(k) or {})} for k, v in DEFAULT_SETTINGS.items()}

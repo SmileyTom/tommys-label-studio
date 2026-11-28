@@ -301,3 +301,136 @@ class HAClient:
             if d.id == device_id or device_id in d.merged_ids:
                 return d
         raise HAError(f"Gerät {device_id} nicht in Home Assistant gefunden")
+
+
+# =========================================================================== print-request listener
+
+TRIGGER_ENTITY = "input_text.label_studio_druckauftrag"
+
+
+def parse_request(value: str) -> dict:
+    """The helper holds JSON like {"device_ids": [...], "template_id": "...", "copies": 1, "t": "<nonce>"}.
+    A bare device id is accepted as well."""
+    value = (value or "").strip()
+    if not value or value in ("unknown", "unavailable"):
+        return {}
+    if value.startswith("{"):
+        try:
+            data = json.loads(value)
+        except ValueError:
+            raise HAError("Druckauftrag ist kein gültiges JSON")
+        return data if isinstance(data, dict) else {}
+    return {"device_ids": [value]}
+
+
+class HAPrintListener:
+    """Watches one helper entity (default `input_text.label_studio_druckauftrag`) and prints when a Home
+    Assistant script writes a request into it.
+
+    Uses `subscribe_entities`, which works for non-admin users – so the token can belong to a
+    least-privilege account. Only *changes* trigger a print (never the value present at start-up); the
+    context id of the change is the idempotency key. Failures are reported as persistent notifications.
+    """
+
+    def __init__(self, settings: HASettings, on_print, entity_id: str = TRIGGER_ENTITY, log=None):
+        import logging
+        self.settings = settings
+        self.on_print = on_print           # callable(request: dict, request_id: str) -> job dict
+        self.entity_id = entity_id
+        self.log = log or logging.getLogger("labelstudio.ha")
+        self.state = "starting"
+        self.error: str | None = None
+        self.last_request_at: float | None = None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._ws = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="ha-print-listener", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            if self._ws:
+                self._ws.close()
+        except Exception:
+            pass
+        if self._thread:
+            self._thread.join(timeout=5)
+
+    def status(self) -> dict:
+        return {"state": self.state, "error": self.error, "entity_id": self.entity_id,
+                "last_request_at": self.last_request_at}
+
+    def _run(self) -> None:
+        backoff = 2.0
+        while not self._stop.is_set():
+            try:
+                self._session()
+                backoff = 2.0
+            except HAError as e:
+                self.state, self.error = "error", str(e)
+            except Exception as e:  # connection drops etc.
+                self.state, self.error = "reconnecting", f"Verbindung unterbrochen: {e}"
+            if self._stop.wait(backoff):
+                break
+            backoff = min(backoff * 2, 300.0)
+
+    def _session(self) -> None:
+        from websockets.sync.client import connect
+        s = self.settings
+        u = urlparse(s.url)
+        ws_url = f"{'wss' if u.scheme == 'https' else 'ws'}://{u.netloc}{u.path.rstrip('/')}/api/websocket"
+        ids = itertools.count(1)
+        with connect(ws_url, open_timeout=6, close_timeout=2, ping_interval=30, ping_timeout=20) as ws:
+            self._ws = ws
+            json.loads(ws.recv(timeout=6))
+            ws.send(json.dumps({"type": "auth", "access_token": s.token}))
+            if json.loads(ws.recv(timeout=6)).get("type") != "auth_ok":
+                raise HAError("Home Assistant hat das Zugriffstoken abgelehnt")
+            sub_id = next(ids)
+            ws.send(json.dumps({"id": sub_id, "type": "subscribe_entities", "entity_ids": [self.entity_id]}))
+            self.state, self.error = "listening", None
+            seen_initial = False
+            for raw in ws:
+                if self._stop.is_set():
+                    return
+                msg = json.loads(raw)
+                if msg.get("id") != sub_id:
+                    continue
+                if msg.get("type") == "result" and not msg.get("success"):
+                    raise HAError(f"Beobachten von {self.entity_id} nicht möglich: "
+                                  f"{(msg.get('error') or {}).get('message', 'Fehler')}")
+                if msg.get("type") != "event":
+                    continue
+                ev = msg.get("event") or {}
+                if "a" in ev:                               # initial snapshot: never print
+                    if self.entity_id not in ev["a"] and not seen_initial:
+                        self.state = "error"
+                        self.error = f"Helfer {self.entity_id} existiert in Home Assistant nicht"
+                    seen_initial = True
+                    continue
+                change = (ev.get("c") or {}).get(self.entity_id, {}).get("+") or {}
+                if "s" not in change:
+                    continue
+                self.state, self.error = "listening", None
+                ctx = change.get("c")
+                ctx_id = ctx.get("id") if isinstance(ctx, dict) else (ctx or str(change.get("lc") or time.time()))
+                self._handle(ws, ids, str(change["s"]), str(ctx_id))
+
+    def _handle(self, ws, ids, value: str, ctx_id: str) -> None:
+        self.last_request_at = time.time()
+        try:
+            req = parse_request(value)
+            if not req:
+                return
+            request_id = str(req.get("request_id") or f"ha-{ctx_id}")[:80]
+            job = self.on_print(req, request_id)
+            self.log.info("HA print request -> job %s", job.get("id"))
+        except Exception as e:  # report every failure back to HA
+            self.log.warning("HA print request failed: %s", e)
+            ws.send(json.dumps({"id": next(ids), "type": "call_service", "domain": "persistent_notification",
+                                "service": "create", "service_data": {
+                                    "title": "Etikettendruck fehlgeschlagen", "message": str(e),
+                                    "notification_id": "label_studio_print_error"}}))
