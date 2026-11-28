@@ -1,0 +1,19 @@
+# Standalone mode: one container serves UI + API on port 8090.
+# For the integration into the existing Apache stack see deploy/apache/.
+services:
+  labelstudio:
+    build: .
+    image: labelstudio:latest
+    container_name: labelstudio
+    restart: unless-stopped
+    environment:
+      LS_PRINTER_HOST: ${LS_PRINTER_HOST:-}
+      LS_API_TOKEN: ${LS_API_TOKEN:-}
+    volumes:
+      - ./data:/data
+    ports:
+      # Bind to a private LAN address only – never forward this port on the router.
+      - "${LS_BIND_ADDR:-127.0.0.1}:${LS_PORT:-8090}:8000"
+    deploy:
+      resources:
+        limits: { memory: 384M, cpus: "1.0" }

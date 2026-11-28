@@ -1,0 +1,62 @@
+"""FastAPI entry point.
+
+    uvicorn app.main:app --host 0.0.0.0 --port 8000 [--root-path /labels]
+"""
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.routes import router
+from .config import load_config
+from .db import Database
+from .jobs import PrintQueue
+from .printer.service import PrinterService, PrinterSettings
+from .state import AppState, make_asset_loader, seed_templates
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def create_app() -> FastAPI:
+    config = load_config()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = Database(config.db_path)
+        seed_templates(db)
+        printer = PrinterService(PrinterSettings(host=config.default_printer_host),
+                                 dry_run_dir=config.data_dir / "dryrun" if config.dry_run else None)
+        queue = PrintQueue(db, printer, make_asset_loader(config))
+        st = AppState(config=config, db=db, printer=printer, queue=queue)
+        st.apply_printer_settings()
+        app.state.ls = st
+        queue.start()
+        yield
+        queue.stop()
+        db.close()
+
+    app = FastAPI(title="Label Studio API", version="1.0.0", lifespan=lifespan,
+                  description="Lokale REST-API für Etikettengestaltung und Direktdruck auf Brother PT-P900W "
+                              "(natives Rasterprotokoll über TCP 9100, Status per SNMP).",
+                  docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+    app.include_router(router, prefix="/api")
+
+    if config.static_dir and config.static_dir.exists():
+        index = config.static_dir / "index.html"
+        app.mount("/assets", StaticFiles(directory=config.static_dir / "assets"), name="static-assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str):
+            f = (config.static_dir / path).resolve()
+            if path and f.is_file() and config.static_dir in f.parents:
+                return FileResponse(f)
+            return FileResponse(index)
+
+    return app
+
+
+app = create_app()

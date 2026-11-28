@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+frontend/dist/
+data/
+.env
+.DS_Store
+# private, machine-specific notes and deployment (never published)
+local/
+.claude/
+*.tsbuildinfo

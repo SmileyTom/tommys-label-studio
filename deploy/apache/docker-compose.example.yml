@@ -1,0 +1,16 @@
+# Example additions to the docker-compose file of an existing Apache stack.
+services:
+  apache:                                   # your existing Apache service
+    volumes:
+      - ./labelstudio/public:/var/www/labelstudio/public:ro   # frontend/dist
+      - ./labelstudio/apache:/etc/apache2/labelstudio:ro      # deploy/apache/labelstudio.conf
+
+  labelstudio-api:
+    image: labelstudio:latest               # docker build -t labelstudio:latest .
+    restart: unless-stopped
+    environment:
+      LS_PRINTER_HOST: 192.168.1.50         # your printer
+      LS_ROOT_PATH: /labels                 # so /labels/api/docs works behind the proxy
+    volumes:
+      - ./labelstudio/data:/data
+    # no "ports:" – only reachable through Apache on the internal network

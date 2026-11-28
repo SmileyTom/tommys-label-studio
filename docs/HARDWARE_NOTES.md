@@ -1,0 +1,63 @@
+# Hardware-Erkenntnisse: Brother PT-P900W / PT-P900Wc
+
+Ergebnisse aus Tests am echten Gerät (PT-P900Wc, Firmware V0213). Grundlage ist die offizielle Brother-Referenz
+*Software Developer's Manual – Raster Command Reference PT-P900/P900W/P950NW/P910BT*, Version 1.02.
+
+## Identität
+
+- Der **PT-P900Wc** meldet sich protokollseitig als **PT-P900W**: SNMP `hrDeviceDescr` = „Brother PT-P900W“, Raster-Status
+  Modellcode `0x6F`. Damit gilt die Raster-Referenz der P900-Serie vollständig.
+- Fehler in der Doku: Dort steht für den PT-P900W „"o" (69h)“. ASCII „o“ ist aber `6Fh`, und genau diesen Wert meldet das Gerät.
+- In der Web-Oberfläche steht die Emulation auf „P-touch Template“. Das stört nicht, denn jeder Auftrag schaltet per
+  `ESC i a 01` in den Rastermodus. Druckereinstellungen müssen nicht geändert werden.
+
+## Status: per SNMP statt über TCP 9100
+
+- `ESC i S` über TCP 9100 bleibt **ohne Antwort**. Das passt zur Doku (Kap. 5.6): Netzwerkdruck ist einseitig.
+- Derselbe 32-Byte-Statusblock steht per **SNMP v2c** (Community `public`) unter
+  `1.3.6.1.4.1.2435.3.3.9.1.6.1.0` bereit. Beispiel mit eingelegtem 12-mm-Flexible-ID-Band:
+
+```
+80 20 42 30 6f 30 04 00 00 00 0c 14 00 00 00 00 00 00 00 00 00 00 00 00 90 08 00 00 00 00 00 00
+```
+
+| Byte | Wert | Bedeutung |
+|---|---|---|
+| 4 | 6F | Modell PT-P900W |
+| 6 | 04 | Netzteil |
+| 7/8/9 | 00 | keine Fehler |
+| 10 | 0C | Bandbreite 12 mm |
+| 11 | 14 | Flexible-ID-Band |
+| 24 | 90 | Bandfarbe Weiß (Flex. ID) |
+| 25 | 08 | Schriftfarbe Schwarz |
+| 19 | 00 | Phase: bereit (01 = druckt) |
+
+Weitere nützliche OIDs: `hrPrinterStatus` (1.3.6.1.2.1.25.3.5.1.1.1: 3 = idle, 4 = printing),
+`prtInputMediaName` (1.3.6.1.2.1.43.8.2.1.12.1.1, z. B. „12mm(0.47")“), Seriennummer
+(1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.1.0), Firmware (1.3.6.1.4.1.2435.2.4.3.99.3.1.6.1.2.5).
+
+Die Auflösung lässt sich nicht abfragen. Laut Doku: 360 × 360 dpi, optional 360 × 720 dpi (nur laminierte Bänder),
+Druckkopf mit 560 Pins, 70 Bytes pro Rasterzeile.
+
+## Pin-Zuordnung
+
+Die Bibliotheken `nbuchwitz/ptouch` und `masatomizuta/py-brotherlabel` setzen das Bild um **16 Pins** unterschiedlich.
+Der reale Testdruck bestätigt die Doku: Bildzeile 0 → Pin = *linker Rand* der Tabelle 2.3.5, wobei das MSB von Byte 0
+Pin 0 ist (12 mm: 197 / 150 / 213).
+
+## Kompression
+
+PackBits gemäß Doku, einschließlich der leicht zu übersehenden Regel: Wird eine komprimierte Zeile länger als
+70 Bytes, muss sie als ein einziger Literalblock gesendet werden (`45h` + 70 Bytes = 71 Bytes).
+
+## Ablauf eines Auftrags
+
+`200 × NUL` · `ESC @` · pro Seite: `ESC i a 01` · `ESC i z` (mit `PI_WIDTH`, damit der Drucker eine falsche Kassette
+ablehnt statt Band zu verschwenden) · `ESC i M 40` (Autoschnitt) · `ESC i A 01` · `ESC i K` (Halbschnitt / kein
+Kettendruck / Hochauflösung) · `ESC i d` (Rand) · `M 02` · `G`/`Z`-Zeilen · `0C` bzw. `1A` (letzte Seite).
+
+## Physisch bestätigt
+
+- Testdruck #001 (Phase 1): Text auf 12 mm, korrekte Lage, nicht gespiegelt, automatischer Schnitt
+- Testdruck #002 (Phase 2): kompletter Weg über REST-API, Warteschlange und Renderer mit Symbol, zwei Schriften und QR-Code.
+  Der Duplikatschutz (gleiche `request_id`) wurde am echten System geprüft.
