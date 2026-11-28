@@ -72,11 +72,15 @@ statische Oberfläche aus und leitet `/labels/api/` an den internen API-Containe
 Platzhalter ab. Engine und Protokoll mussten dafür nicht geändert werden, ein Geräteetikett ist ein normaler
 Seriendruck mit `rows`. Details: [HOME_ASSISTANT.md](HOME_ASSISTANT.md).
 
-**KI-gestützte Etiketten.** Das Dokumentmodell ist ein kleines, validiertes JSON-Schema (Pydantic → JSON Schema).
-Ein LLM kann daraus **editierbare Elemente** erzeugen statt Bilder. Geplanter Ablauf:
-Prompt + Bandgeometrie (`/api/tapes`) + Schriften/Symbole (`/api/fonts`, `/api/icons`) + Beispielvorlagen →
-`LabelDocument` → Validierung → Rendering mit `strict` + Warnungen (Überlauf, Randbereich) → Selbstkorrektur → Editor.
-Mehrere einheitliche Etiketten ergeben sich als ein Dokument mit Platzhaltern plus `rows`.
+**KI-gestützte Etiketten (umgesetzt, `ai/generator.py`).** Die KI liefert das gewöhnliche Dokument-JSON, keine Pixel.
+Ablauf: Beschreibung + Bandgeometrie + Schriften/Symbole + Stil-Rezepte + zwei passende Vorlagen als Beispiele →
+Home Assistant `ai_task.generate_data` (strukturierte Ausgabe) → JSON tolerant auslesen → **Bereinigung** (unbekannte
+Schriften/Symbole, Elemente in den bedruckbaren Bereich, Layout aus dem Vorschubrand, überlappende Textfelder
+rechnerisch entzerren) → **Prüfung** (Kollisionen, Rahmen, die Inhalte schneiden, Probe-Rendering aller Etiketten mit
+`strict`) → bei Problemen bis zu zwei Korrekturrunden mit der konkreten Fehlermeldung. Mehrere gleichartige
+Etiketten ergeben ein Dokument mit Platzhaltern plus `rows`. Geräteetiketten verwenden dieselben Platzhalternamen wie
+die HA-Anbindung und lassen sich deshalb direkt auf der Seite „Geräte“ befüllen. Weil der Anbieter über Home Assistant
+läuft, wechselt man das Modell dort, ohne Label Studio zu ändern.
 
 ## Tests
 

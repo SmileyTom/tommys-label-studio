@@ -424,3 +424,15 @@ details.more summary { cursor: pointer; color: var(--text-2); font-size: 12.5px;
   .dev-row { grid-template-columns: 24px 1fr 110px; }
   .dev-row > :nth-child(3), .dev-row > :nth-child(5) { display: none; }
 }
+
+/* ----------------------------------------------------------------- AI dialog */
+.modal.wide { width: min(640px, 100%); }
+.ai-prompt { font-size: 15px; margin-bottom: 8px; }
+.ai-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ai-examples .chip { font-weight: 400; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ai-go { margin-left: auto; align-self: flex-end; min-width: 170px; }
+.ai-tool { background: linear-gradient(135deg, rgba(10,132,255,.14), rgba(191,90,242,.16)); color: var(--accent); }
+.ai-result { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.ai-result-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ai-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.ai-previews .thumb { background: var(--canvas-bg); border-radius: 10px; padding: 10px; }

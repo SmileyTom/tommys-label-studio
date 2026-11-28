@@ -283,6 +283,45 @@ class HAClient:
         meta = {"version": version, "device_count": len(devices), "fetched_at": time.time()}
         return result, meta
 
+    def call_service(self, domain: str, service: str, data: dict, timeout: float = 120.0) -> dict:
+        """One-shot service call with `return_response` (e.g. ai_task.generate_data)."""
+        from websockets.exceptions import WebSocketException
+        from websockets.sync.client import connect
+        if not self.configured:
+            raise HAError("Home Assistant ist nicht konfiguriert (LS_HA_URL / LS_HA_TOKEN)")
+        try:
+            with connect(self._ws_url(), open_timeout=6, close_timeout=2, max_size=16 * 1024 * 1024) as ws:
+                json.loads(ws.recv(timeout=6))
+                ws.send(json.dumps({"type": "auth", "access_token": self.settings.token}))
+                if json.loads(ws.recv(timeout=6)).get("type") != "auth_ok":
+                    raise HAError("Home Assistant hat das Zugriffstoken abgelehnt")
+                ws.send(json.dumps({"id": 1, "type": "call_service", "domain": domain, "service": service,
+                                    "service_data": data, "return_response": True}))
+                while True:
+                    msg = json.loads(ws.recv(timeout=timeout))
+                    if msg.get("id") == 1:
+                        if not msg.get("success"):
+                            raise HAError(f"{domain}.{service}: {(msg.get('error') or {}).get('message', 'Fehler')}")
+                        return (msg.get("result") or {}).get("response") or {}
+        except TimeoutError:
+            raise HAError(f"{domain}.{service}: keine Antwort innerhalb von {int(timeout)} s")
+        except (OSError, WebSocketException) as e:
+            raise HAError(f"Home Assistant nicht erreichbar: {e}")
+
+    def find_entities(self, domain: str) -> list[dict]:
+        """Current states of all entities of a domain (one-shot)."""
+        from websockets.sync.client import connect
+        with connect(self._ws_url(), open_timeout=6, close_timeout=2, max_size=64 * 1024 * 1024) as ws:
+            json.loads(ws.recv(timeout=6))
+            ws.send(json.dumps({"type": "auth", "access_token": self.settings.token}))
+            if json.loads(ws.recv(timeout=6)).get("type") != "auth_ok":
+                raise HAError("Home Assistant hat das Zugriffstoken abgelehnt")
+            ws.send(json.dumps({"id": 1, "type": "get_states"}))
+            while True:
+                msg = json.loads(ws.recv(timeout=20))
+                if msg.get("id") == 1:
+                    return [st for st in msg.get("result") or [] if st["entity_id"].startswith(domain + ".")]
+
     def devices(self, refresh: bool = False) -> tuple[list[HADevice], dict]:
         with self._lock:
             if self._cache and not refresh and time.time() - self._cache[0] < self.CACHE_SECONDS:

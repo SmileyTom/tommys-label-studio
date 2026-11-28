@@ -5,6 +5,7 @@ import base64
 import csv
 import io
 import json
+import os
 import uuid
 from typing import Any
 
@@ -626,3 +627,73 @@ def ha_print_from_event(s: AppState, data: dict, request_id: str) -> dict:
     except HTTPException as e:
         detail = e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}
         raise JobError(detail.get("message", "Fehler"), detail.get("code", "error"))
+
+
+# =========================================================================== AI label design
+
+_ai_entity_cache: dict[str, str] = {}
+
+
+def _ai_entity(s: AppState) -> str:
+    from ..integrations.homeassistant import HAError
+    configured = os.environ.get("LS_AI_ENTITY", "").strip()
+    if configured:
+        return configured
+    if "auto" in _ai_entity_cache:
+        return _ai_entity_cache["auto"]
+    try:
+        ents = _ha(s).find_entities("ai_task")
+    except HAError as e:
+        raise HTTPException(502, {"message": str(e), "code": "ha_error"})
+    usable = [e["entity_id"] for e in ents if int(e.get("attributes", {}).get("supported_features", 0)) & 1
+              and e.get("state") != "unavailable"]
+    if not usable:
+        raise HTTPException(503, {"message": "In Home Assistant ist keine KI-Aufgabe (ai_task) eingerichtet",
+                                  "code": "ai_not_available"})
+    _ai_entity_cache["auto"] = usable[0]
+    return usable[0]
+
+
+@router.get("/ai/status", tags=["ai"], summary="Ist die KI-Etikettenerstellung verfügbar?")
+def ai_status(s: AppState = Depends(state)):
+    if not s.ha or not s.ha.configured:
+        return {"available": False, "message": "Benötigt die Home-Assistant-Anbindung (LS_HA_URL / LS_HA_TOKEN)"}
+    try:
+        return {"available": True, "entity_id": _ai_entity(s), "provider": "Home Assistant AI Task"}
+    except HTTPException as e:
+        return {"available": False, "message": e.detail["message"] if isinstance(e.detail, dict) else str(e.detail)}
+
+
+class AIGenerateIn(BaseModel):
+    prompt: str = Field(..., min_length=3, max_length=2000)
+    tape: str | None = Field(None, description="Bandbreite; Standard: eingelegtes Band bzw. Standardband")
+
+
+@router.post("/ai/generate", tags=["ai"], dependencies=write,
+             summary="Etikett aus einer Beschreibung erzeugen (bearbeitbares Dokument, kein Bild)")
+def ai_generate(body: AIGenerateIn, s: AppState = Depends(state)):
+    from ..ai.generator import AIError, generate
+    from ..integrations.homeassistant import HAError
+    client = _ha(s)
+    entity = _ai_entity(s)
+    tape_key = body.tape or (s.printer._cache.tape_key if s.printer._cache else None) or s.settings()["defaults"]["tape"]
+    tape = protocol.TAPES.get(tape_key)
+    if not tape:
+        raise HTTPException(422, {"message": "Unbekannte Bandbreite"})
+
+    def call_model(instructions: str) -> str:
+        resp = client.call_service("ai_task", "generate_data", {
+            "task_name": "Label Studio Etikett", "entity_id": entity, "instructions": instructions,
+            "structure": {"result": {"description": "Das Etikett als JSON-Text im verlangten Format",
+                                     "required": True, "selector": {"text": {"multiline": True}}}}})
+        data = resp.get("data")
+        if isinstance(data, dict):
+            return str(data.get("result") or json.dumps(data))
+        return str(data or "")
+
+    try:
+        res = generate(body.prompt, tape, call_model, s.queue.asset_loader)
+    except (AIError, HAError) as e:
+        raise HTTPException(502, {"message": str(e), "code": "ai_error"})
+    return {"name": res.name, "document": res.document.model_dump(mode="json"), "rows": res.rows,
+            "warnings": res.warnings, "fixes": res.fixes, "attempts": res.attempts, "entity_id": entity}

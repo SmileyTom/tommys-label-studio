@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import {
   Barcode, Circle, FilePlus2, Grid3x3, Image as ImageIcon, Magnet, Minus, Printer, QrCode, Redo2, Save, Shapes,
-  Square, Star, Type, Undo2, ZoomIn, ZoomOut, Maximize2, AlertTriangle, ChevronDown,
+  Square, Star, Type, Undo2, ZoomIn, ZoomOut, Maximize2, AlertTriangle, ChevronDown, Sparkles,
 } from "lucide-react";
 import Canvas from "../components/Canvas";
 import Inspector from "../components/Inspector";
 import PrintDialog from "../components/PrintDialog";
+import AiDialog from "../components/AiDialog";
 import { api } from "../lib/api";
 import { emptyDoc, newElement, tapeOf, useEditor, useMeta } from "../lib/store";
 import type { Element, ElementType } from "../lib/types";
@@ -20,6 +21,7 @@ export default function EditorPage({ onToast }: { onToast: (m: string) => void }
   const [printing, setPrinting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const status = useMeta((s) => s.status);
 
   const add = (type: ElementType, extra: Partial<Element> = {}) => {
@@ -62,6 +64,7 @@ export default function EditorPage({ onToast }: { onToast: (m: string) => void }
         return;
       }
       if (!mod && !e.altKey) {
+        if (k === "k") { e.preventDefault(); setAiOpen(true); return; }
         const map: Record<string, ElementType> = { t: "text", r: "rect", l: "line", q: "qr", b: "barcode", i: "icon" };
         if (map[k]) { e.preventDefault(); add(map[k]); }
       }
@@ -85,6 +88,9 @@ export default function EditorPage({ onToast }: { onToast: (m: string) => void }
           <button className="tool" onClick={newDoc} title="Neues Etikett"><FilePlus2 size={18} /><span>Neu</span></button>
           <button className="tool" onClick={() => ed().undo()} disabled={!past.length} title="Rückgängig (⌘Z)"><Undo2 size={18} /></button>
           <button className="tool" onClick={() => ed().redo()} disabled={!future.length} title="Wiederholen (⇧⌘Z)"><Redo2 size={18} /></button>
+        </div>
+        <div className="tool-group">
+          <button className="tool ai-tool" onClick={() => setAiOpen(true)} title="Etikett mit KI erstellen (K)"><Sparkles size={18} /><span>KI</span></button>
         </div>
         <div className="tool-group insert">
           <button className="tool" onClick={() => add("text")} title="Text (T)"><Type size={18} /><span>Text</span></button>
@@ -146,6 +152,7 @@ export default function EditorPage({ onToast }: { onToast: (m: string) => void }
         <PrintDialog document={doc} title={templateRef?.name} templateId={templateRef && !dirty ? templateRef.id : null}
                      labelLengthMm={preview?.total_length_mm ?? 30} onClose={() => setPrinting(false)} />
       )}
+      {aiOpen && <AiDialog onClose={() => setAiOpen(false)} />}
       {saving && <SaveDialog onClose={() => setSaving(false)} onToast={onToast} />}
     </div>
   );

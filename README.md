@@ -32,6 +32,10 @@ Druckerstatus liefert SNMP. Die App läuft komplett im eigenen Netz und funktion
   jedes Etikett erscheint in der Vorschau, alles geht als ein Druckauftrag raus.
 - **Home Assistant:** Geräte (Shelly, UniFi …) mit Name, Raum, Typ, IP, MAC und QR-Link zur Geräteverwaltung
   direkt beschriften, in Label Studio oder per Skript aus Home Assistant. Siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+- **KI-Etiketten:** Beschreibung eingeben, etwa „zehn einheitliche Gewürzetiketten, minimalistisch“, und ein
+  **bearbeitbares** Etikett zurückbekommen (kein Bild), bei Serien mit Datensätzen. Label Studio prüft das Ergebnis
+  (Ränder, Überlappungen, Platzhalter) und lässt die KI bei Bedarf selbst korrigieren. Die KI läuft über
+  Home Assistant (`ai_task`), also mit dem dort eingerichteten Dienst.
 - **Drucker-Dashboard:** Status, Band, Farben, Fehler, Warteschlange, Verlauf, erneut drucken. Was der Drucker nicht
   meldet, steht dort als „unbekannt“; nichts wird geschätzt.
 - **REST-API** mit OpenAPI-Dokumentation, z. B. für Home Assistant. Direktlink zu einer Vorlage: `#/editor?vorlage=<id>`
@@ -86,6 +90,7 @@ docker build -t labelstudio:latest .          # API-Image
 | `LS_HA_URL` / `LS_HA_TOKEN` (`_FILE`) / `LS_HA_PUBLIC_URL` | leer | Optionale Home-Assistant-Anbindung, siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) |
 | `LS_DATA_DIR` | `./data` | SQLite-Datenbank und Grafiken |
 | `LS_API_TOKEN` | leer | Wenn gesetzt, brauchen schreibende Endpunkte `Authorization: Bearer <token>` oder `X-API-Key`. Die Web-UI fragt einmal danach. |
+| `LS_AI_ENTITY` | automatisch | KI-Entität in Home Assistant (z. B. `ai_task.openai_ai_task`); ohne Angabe wird die erste passende genommen |
 | `LS_ROOT_PATH` | leer | z. B. `/labels` hinter einem Reverse Proxy (für `/labels/api/docs`) |
 | `LS_BIND_ADDR` / `LS_PORT` | `127.0.0.1` / `8090` | Nur docker-compose: Adresse und Port der Weboberfläche |
 | `LS_DRY_RUN` | – | `1`: nicht drucken, Druckdaten nach `data/dryrun/` schreiben |
@@ -101,6 +106,7 @@ docker build -t labelstudio:latest .          # API-Image
 | Pfeiltasten | 0,1 mm verschieben (mit ⇧: 1 mm) |
 | ⌘+ / ⌘− / ⌘0 | Zoom / Einpassen |
 | ⌘P / ⌘S | Drucken / Als Vorlage speichern |
+| `K` | Etikett mit KI erstellen |
 | Doppelklick auf Text | Text bearbeiten |
 | ⇧ beim Ziehen | Seitenverhältnis halten, Linien waagerecht/senkrecht |
 | Alt beim Ziehen | Hilfslinien kurz ausschalten |
@@ -138,6 +144,7 @@ curl -X POST http://HOST:8090/api/print -H 'Content-Type: application/json' -d '
 | GET POST DELETE | `/api/assets[/{id}]` | Grafiken und Logos |
 | GET PUT | `/api/settings` | Drucker-Adresse, Standardoptionen |
 | GET / POST | `/api/ha/devices` · `/api/ha/print` | Home-Assistant-Geräte lesen / Geräteetiketten drucken |
+| GET / POST | `/api/ai/status` · `/api/ai/generate` | KI-Etikett aus Beschreibung (`{"prompt": "...", "tape": "12"}`) |
 
 ### Beispiel: Home Assistant
 
@@ -170,10 +177,6 @@ cd backend && .venv/bin/python -m pytest -q      # 125 Tests
 
 Aufbau und Entscheidungen: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Protokoll- und Geräteerkenntnisse: [docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md).
-
-## Geplant
-
-- KI-gestützte Etiketten aus Beschreibungen in natürlicher Sprache, als bearbeitbare Elemente statt fertiger Bilder
 
 ## Lizenz
 

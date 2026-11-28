@@ -89,6 +89,10 @@ export const api = {
     });
   },
   haStatus: () => request<HAStatus>("ha/status"),
+  aiStatus: () => request<{ available: boolean; message?: string; entity_id?: string }>("ai/status"),
+  aiGenerate: (prompt: string, tape: string) => post<{
+    name: string; document: LabelDocument; rows: Record<string, string>[]; warnings: string[]; fixes: string[]; attempts: number;
+  }>("ai/generate", { prompt, tape }),
   haDevices: (refresh = false) => request<{ items: HADevice[]; version: string }>(`ha/devices${refresh ? "?refresh=true" : ""}`),
   assets: () => request<Asset[]>("assets"),
   assetUrl: (id: string) => `${BASE}assets/${id}`,
