@@ -17,6 +17,7 @@ class Config:
     dry_run: bool                # write print jobs to data/dryrun/ instead of the printer
     static_dir: Path | None      # built frontend (standalone mode); Apache serves it in production
     default_printer_host: str
+    app_name: str = "Label Studio"   # shown in the UI; set by the operator, not editable in the UI
 
     @property
     def db_path(self) -> Path:
@@ -36,4 +37,5 @@ def load_config() -> Config:
         dry_run=os.environ.get("LS_DRY_RUN", "").lower() in ("1", "true", "yes"),
         static_dir=Path(static).resolve() if static else None,
         default_printer_host=os.environ.get("LS_PRINTER_HOST", ""),
+        app_name=(os.environ.get("LS_APP_NAME") or "Label Studio").strip()[:60] or "Label Studio",
     )

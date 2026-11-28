@@ -31,6 +31,7 @@ def wait_job(c, jid, timeout=10):
 
 def test_meta_endpoints(client):
     assert client.get("/api/health").json() == {"ok": True}
+    assert client.get("/api/app").json()["name"] == "Label Studio"
     tapes = client.get("/api/tapes").json()
     assert {t["key"] for t in tapes} >= {"3.5", "6", "9", "12", "18", "24", "36"}
     assert any(f["name"] == "Inter" for f in client.get("/api/fonts").json())
@@ -131,3 +132,13 @@ def test_settings_and_token(client, monkeypatch):
     assert client.post("/api/print", json={"document": DOC, "force": True}).status_code == 401
     assert client.post("/api/print", json={"document": DOC, "force": True},
                        headers={"Authorization": "Bearer secret"}).status_code == 202
+
+
+def test_app_name_from_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("LS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LS_APP_NAME", "  Meine Etiketten  ")
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        assert c.get("/api/app").json()["name"] == "Meine Etiketten"
+        # read-only: there is no endpoint to change it
+        assert c.put("/api/app", json={"name": "x"}).status_code == 405

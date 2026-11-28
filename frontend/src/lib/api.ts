@@ -51,6 +51,7 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
+  app: () => request<{ name: string; version: string }>("app"),
   tapes: () => request<Tape[]>("tapes"),
   fonts: () => request<FontInfo[]>("fonts"),
   fontUrl: (file: string) => `${BASE}fonts/file/${file}`,

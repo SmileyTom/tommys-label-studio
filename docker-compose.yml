@@ -7,6 +7,7 @@ services:
     container_name: labelstudio
     restart: unless-stopped
     environment:
+      LS_APP_NAME: ${LS_APP_NAME:-Label Studio}
       LS_PRINTER_HOST: ${LS_PRINTER_HOST:-}
       LS_API_TOKEN: ${LS_API_TOKEN:-}
     volumes:

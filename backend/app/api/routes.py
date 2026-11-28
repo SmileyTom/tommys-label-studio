@@ -56,6 +56,11 @@ def health():
     return {"ok": True}
 
 
+@router.get("/app", tags=["meta"], summary="Anzeigename und Version der Instanz (per LS_APP_NAME konfigurierbar)")
+def app_info(s: AppState = Depends(state)):
+    return {"name": s.config.app_name, "version": "1.1.0"}
+
+
 @router.get("/tapes", tags=["meta"], summary="Unterstützte Bänder und ihre Druckgeometrie")
 def tapes():
     return [{"key": t.key, "label": t.label, "width_mm": t.width_mm, "family": t.family,

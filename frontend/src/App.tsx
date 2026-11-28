@@ -20,10 +20,26 @@ const current = (): Route => {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0] as Route;
   return ROUTES.some((r) => r.id === h) ? h : "editor";
 };
+const NAME_KEY = "labelstudio.appName";
+
+/** Instance name from the server config (LS_APP_NAME); cached to avoid a flash of the default name. */
+function useAppName() {
+  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) || "Label Studio");
+  useEffect(() => {
+    api.app().then((a) => { setName(a.name); localStorage.setItem(NAME_KEY, a.name); }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    document.title = name;
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", name);
+  }, [name]);
+  return name;
+}
+
 const hashParam = (k: string) => new URLSearchParams(location.hash.split("?")[1] ?? "").get(k);
 
 export default function App() {
   const [route, setRoute] = useState<Route>(current);
+  const appName = useAppName();
   const [toast, setToast] = useState<string | null>(null);
   const [batchTemplate, setBatchTemplate] = useState<Template | null>(null);
   const { status, statusError, setMeta } = useMeta();
@@ -100,7 +116,7 @@ export default function App() {
         <div className="brand">
           <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden><rect x="2" y="9" width="28" height="14" rx="3.5" fill="var(--accent)" />
             <rect x="6" y="13" width="14" height="2.6" rx="1.3" fill="#fff" /><rect x="6" y="17" width="9" height="2" rx="1" fill="#fff" opacity=".7" /></svg>
-          <span>Label Studio</span>
+          <span>{appName}</span>
         </div>
         {ROUTES.map((x) => (
           <a key={x.id} href={`#/${x.id}`} className={`nav-item ${route === x.id ? "active" : ""}`} onClick={() => go(x.id)}>

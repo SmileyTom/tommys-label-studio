@@ -78,6 +78,7 @@ docker build -t labelstudio:latest .          # API-Image
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
+| `LS_APP_NAME` | `Label Studio` | Anzeigename der Instanz (Seitenleiste, Browser-Titel, Name auf dem Home-Bildschirm). Nur per Konfiguration änderbar, nicht in der App |
 | `LS_PRINTER_HOST` | leer | IP/Hostname des Druckers (auch in der App einstellbar) |
 | `LS_DATA_DIR` | `./data` | SQLite-Datenbank und Grafiken |
 | `LS_API_TOKEN` | leer | Wenn gesetzt, brauchen schreibende Endpunkte `Authorization: Bearer <token>` oder `X-API-Key`. Die Web-UI fragt einmal danach. |

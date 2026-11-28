@@ -9,6 +9,7 @@ services:
     image: labelstudio:latest               # docker build -t labelstudio:latest .
     restart: unless-stopped
     environment:
+      LS_APP_NAME: "Label Studio"           # display name in the UI
       LS_PRINTER_HOST: 192.168.1.50         # your printer
       LS_ROOT_PATH: /labels                 # so /labels/api/docs works behind the proxy
     volumes:
