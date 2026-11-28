@@ -28,9 +28,10 @@ def test_advanced_mode_bits():
 
 def test_print_information_layout():
     cmd = p.cmd_print_information(343, p.TAPES["12"], page=2)
-    assert cmd == bytes.fromhex("1b697a84000c0057010000" "0200")
+    assert cmd == bytes.fromhex("1b697a04000c0057010000" "0200")
+    assert p.cmd_print_information(343, p.TAPES["12"], 2, recover=True)[3] == 0x84
     hs = p.cmd_print_information(100, p.TAPES["hs-11.7"], page=0)
-    assert hs[3] == 0x86 and hs[4] == 0x11  # PI_KIND set for heat-shrink tubes
+    assert hs[3] == 0x06 and hs[4] == 0x11  # PI_KIND set for heat-shrink tubes
 
 
 def test_packbits_manual_example():
@@ -147,7 +148,7 @@ def test_phase1_job_is_reproduced_byte_for_byte():
         pytest.skip("phase-1 artefacts not present")
     t = p.TAPES["12"]
     lines = p.bitmap_to_raster_lines(Image.open(png).convert("1"), t, -16)
-    assert p.build_job([lines], t, p.JobOptions(margin_dots=14, pin_shift=-16)) == open(binf, "rb").read()
+    assert p.build_job([lines], t, p.JobOptions(margin_dots=14, pin_shift=-16, recover=True)) == open(binf, "rb").read()
 
 
 def test_pin_shift_moves_print_band():
@@ -180,3 +181,36 @@ def test_calibration_strip_has_one_block_per_shift():
         first = int.from_bytes(lines[i * (seg + gap)], "big")    # column at the block's left edge: all band dots
         expected = ((1 << t.print_dots) - 1) << (p.TOTAL_PINS - (t.right_pins + shift) - t.print_dots)
         assert first == expected
+
+
+def test_connection_delivers_everything_to_a_slow_reader():
+    """Like the printer: accepts data only slowly; the connection must stay open until all arrived."""
+    import socket
+    import threading
+    import time as _t
+    from app.printer.transport import Connection
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    got = bytearray()
+
+    def reader():
+        c, _ = srv.accept()
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        c.sendall(b"\x80\x20B0")                  # printer talks back meanwhile
+        while chunk := c.recv(1024):
+            got.extend(chunk)
+            _t.sleep(0.001)
+        c.close()
+
+    th = threading.Thread(target=reader)
+    th.start()
+    payload = os.urandom(300_000)
+    with Connection("127.0.0.1", srv.getsockname()[1]) as conn:
+        conn.send(payload)
+        _t.sleep(0.2)
+        conn.drain()
+        assert bytes(conn.received).startswith(b"\x80\x20B0")
+    th.join(10)
+    srv.close()
+    assert bytes(got) == payload

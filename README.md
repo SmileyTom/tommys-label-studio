@@ -23,7 +23,8 @@ Druckerstatus liefert SNMP. Die App läuft komplett im eigenen Netz und funktion
   Mehrfachauswahl, Ausrichten/Verteilen, Tastaturkürzel
 - **Bänder:** 3,5 bis 36 mm TZe sowie Schrumpfschläuche. Das eingelegte Band, die Bandfarbe und die Schriftfarbe werden
   automatisch erkannt. Etiketten lassen sich auf eine andere Bandbreite skalieren.
-- **Druckoptionen:** automatischer Schnitt, Halbschnitt, Bandsparmodus (Kettendruck), hohe Auflösung (360 × 720 dpi),
+- **Druckoptionen:** Schnittart (einzeln, mit Abziehlasche, als Streifen, ohne), Bandsparmodus (Kettendruck),
+  hohe Auflösung (360 × 720 dpi, nur laminiertes Band),
   mehrere Exemplare
 - **31 Vorlagen** in 14 Kategorien (Küche, Gewürze, Garten, Werkstatt, Elektrik, Sicherungskasten, Netzwerk, Smart Home,
   Kabel, Ordner, Haushalt, Inventar, QR-Codes …). Alle sind bearbeitbar, duplizierbar und haben Platzhalter.

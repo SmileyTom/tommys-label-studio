@@ -155,3 +155,27 @@ def test_vertical_offset_setting_and_calibration(client, tmp_path):
     # a normal print job now uses the calibrated band
     job = client.post("/api/print", json={"document": DOC, "force": True}).json()["job"]
     assert wait_job(client, job["id"])["status"] == "done"
+
+
+def test_high_res_rejected_before_sending_on_non_laminated_tape(tmp_path):
+    """Hardware finding: Flex-ID tape + high-res -> printer error 1Dh that blocks the device. Catch it first."""
+    from app.db import Database
+    from app.jobs import JobError, PrintQueue
+    from app.printer.service import PrinterSnapshot
+    from app.printer.status import parse_status
+    from app.render.model import LabelDocument
+    raw = bytes.fromhex("80204230 6f300400 00000c14 00000000 00000000 00000000 90080000 00000000".replace(" ", ""))
+
+    class FakePrinter:
+        dry_run_dir = None
+        def snapshot(self, max_age=0, force=False, check_port=False):
+            s = PrinterSnapshot(host="x", checked_at=0, online=True, snmp_ok=True, raster=parse_status(raw))
+            s.tape_key = "12"
+            return s
+        def set_quiet(self, q): pass
+
+    q = PrintQueue(Database(tmp_path / "db.sqlite3"), FakePrinter(), lambda _id: None)
+    with pytest.raises(JobError) as e:
+        q._preflight(LabelDocument.model_validate({**DOC, "high_res": True}))
+    assert e.value.code == "high_res_unsupported" and "Flexibles ID-Band" in str(e.value)
+    q._preflight(LabelDocument.model_validate(DOC))       # normal resolution is fine

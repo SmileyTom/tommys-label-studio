@@ -88,8 +88,12 @@ def cmd_raster_mode() -> bytes:
 PI_KIND, PI_WIDTH, PI_LENGTH, PI_QUALITY, PI_RECOVER = 0x02, 0x04, 0x08, 0x40, 0x80
 
 
-def cmd_print_information(raster_lines: int, tape: TapeSpec, page: int, recover: bool = True) -> bytes:
-    """ESC i z. PI_WIDTH makes the printer reject a mismatching cassette instead of wasting tape."""
+def cmd_print_information(raster_lines: int, tape: TapeSpec, page: int, recover: bool = False) -> bytes:
+    """ESC i z. PI_WIDTH makes the printer reject a mismatching cassette instead of wasting tape.
+
+    PI_RECOVER is off by default: with it the printer re-prints a job after it believes the
+    communication failed – observed on hardware as duplicated labels.
+    """
     if page not in (0, 1, 2):
         raise ValueError("page must be 0 (first), 1 (other) or 2 (last)")
     n1 = PI_WIDTH | (PI_RECOVER if recover else 0)
@@ -226,6 +230,7 @@ class JobOptions:
     compress: bool = True
     cut_each: int = 1
     pin_shift: int = 0                   # calibration offset across the tape, in dots
+    recover: bool = False                # PI_RECOVER – off: avoids printer-side re-prints
 
 
 @dataclass
@@ -266,7 +271,7 @@ def build_job(pages: list[list[bytes]], tape: TapeSpec, opts: JobOptions) -> byt
         validate_page(lines, tape, opts.high_res, opts.pin_shift)
         page_kind = 2 if i == last_index else (0 if i == 0 else 1)
         out += cmd_raster_mode()
-        out += cmd_print_information(len(lines), tape, page_kind)
+        out += cmd_print_information(len(lines), tape, page_kind, opts.recover)
         out += cmd_various_mode(opts.auto_cut, opts.mirror)
         if opts.auto_cut:
             out += cmd_cut_each(opts.cut_each)

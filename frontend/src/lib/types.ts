@@ -140,6 +140,7 @@ export interface PrinterStatus {
     model: string | null;
     power: string | null;
     errors: PrinterError[];
+    notices?: PrinterError[];
     media_width_mm: number | null;
     media_type: string | null;
     tape_color: string | null;
@@ -240,3 +241,8 @@ export interface Asset {
   width: number;
   height: number;
 }
+
+export type CutMode = "single" | "tab" | "strip" | "none";
+export const cutModeOf = (auto: boolean, half: boolean): CutMode =>
+  auto ? (half ? "tab" : "single") : half ? "strip" : "none";
+export const cutFlags = (m: CutMode) => ({ auto_cut: m === "single" || m === "tab", half_cut: m === "tab" || m === "strip" });

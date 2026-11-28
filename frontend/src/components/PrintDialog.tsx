@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Printer, Scissors, X, XCircle } from "lucide-react";
 import { api, ApiError, uid } from "../lib/api";
 import { tapeOf, useMeta } from "../lib/store";
-import type { Job, LabelDocument, Settings } from "../lib/types";
-import { Field, NumberInput, Toggle } from "./fields";
+import { cutFlags, cutModeOf, type CutMode, type Job, type LabelDocument, type Settings } from "../lib/types";
+import { Field, NumberInput, Segmented, Toggle } from "./fields";
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "In der Warteschlange…", printing: "Wird gedruckt…", done: "Gedruckt", sent: "An Drucker gesendet",
@@ -17,8 +17,7 @@ export default function PrintDialog({ document, rows, title, templateId, labelLe
   const status = useMeta((s) => s.status);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [copies, setCopies] = useState(1);
-  const [autoCut, setAutoCut] = useState(true);
-  const [halfCut, setHalfCut] = useState(false);
+  const [cut, setCut] = useState<CutMode>("single");
   const [chain, setChain] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +28,7 @@ export default function PrintDialog({ document, rows, title, templateId, labelLe
   useEffect(() => {
     api.settings().then((s) => {
       setSettings(s);
-      setAutoCut(s.defaults.auto_cut);
-      setHalfCut(s.defaults.half_cut);
+      setCut(cutModeOf(s.defaults.auto_cut, s.defaults.half_cut));
       setChain(s.defaults.chain);
     }).catch(() => {});
   }, []);
@@ -59,7 +57,7 @@ export default function PrintDialog({ document, rows, title, templateId, labelLe
     setBusy(true);
     setError(null);
     try {
-      const r = await api.print({ document, rows, copies, auto_cut: autoCut, half_cut: autoCut && halfCut, chain,
+      const r = await api.print({ document, rows, copies, ...cutFlags(cut), chain,
                                   request_id: requestId.current, title, source, template_id: templateId ?? undefined });
       setJob(r.job);
       setDupNote(r.duplicate);
@@ -101,10 +99,17 @@ export default function PrintDialog({ document, rows, title, templateId, labelLe
             </div>
             {rows && rows.length > 1 && <p className="muted small">{rows.length} Datensätze × {copies} = {labels} Etiketten</p>}
 
-            <Toggle checked={autoCut} onChange={setAutoCut} label={<><Scissors size={14} /> Automatisch schneiden</>}
-                    hint="Jedes Etikett wird abgeschnitten" />
-            <Toggle checked={autoCut && halfCut} onChange={(v) => { setHalfCut(v); if (v) setAutoCut(true); }}
-                    label="Halbschnitt" hint="Nur Oberfolie zwischen Etiketten schneiden – Kette bleibt zusammen, letztes wird ganz geschnitten" />
+            <Field label="Schnitt" wide>
+              <Segmented value={cut} onChange={setCut} options={[
+                { value: "single", label: <><Scissors size={13} /> Einzeln</>, title: "Jedes Etikett wird ganz abgeschnitten" },
+                { value: "tab", label: "Mit Lasche", title: "Einzeln abgeschnitten, mit vorgeschnittener Abziehlasche (Halbschnitt)" },
+                { value: "strip", label: "Streifen", title: "Zusammenhängender Streifen, Halbschnitt zwischen den Etiketten, am Ende ganz geschnitten" },
+                { value: "none", label: "Ohne", title: "Kein Schnitt" }]} />
+            </Field>
+            <p className="muted small">{{ single: "Jedes Etikett wird einzeln abgeschnitten.",
+              tab: "Einzeln abgeschnitten, jeweils mit vorgeschnittener Abziehlasche – leichter abzuziehen.",
+              strip: "Ein zusammenhängender Streifen; zwischen den Etiketten ist nur die Oberfolie geschnitten.",
+              none: "Kein Schnitt – das Band bleibt am Drucker, zum Abtrennen von Hand." }[cut]}</p>
             <Toggle checked={chain} onChange={setChain} label="Bandsparmodus (Kettendruck)"
                     hint="Kein Vorschub nach dem letzten Etikett – spart ca. 2,5 cm Vorlauf beim nächsten Druck. Das letzte Etikett kommt erst mit dem nächsten Auftrag heraus." />
             {labelLengthMm < 27 && <p className="notice small">Hinweis: Laut Brother-Doku gibt das Gerät mechanisch mindestens ca. 27 mm Band pro Auftrag aus.</p>}

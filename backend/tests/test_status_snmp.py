@@ -60,3 +60,27 @@ def test_snmp_request_encoding():
 def test_snmp_mismatched_request_id():
     with pytest.raises(snmp.SnmpError):
         snmp.parse_response(_response(1, []), 2)
+
+
+def test_no_printer_query_while_printing(monkeypatch):
+    """During a print job the service must not send SNMP/TCP probes (they cause re-prints on the device)."""
+    from app.printer import service as svc_mod
+    calls = []
+    monkeypatch.setattr(svc_mod.snmp, "snmp_get", lambda *a, **k: calls.append("snmp") or {})
+    monkeypatch.setattr(svc_mod.transport, "check_port", lambda *a, **k: calls.append("tcp") or True)
+    s = svc_mod.PrinterService(svc_mod.PrinterSettings(host="192.0.2.1"))
+    s.set_quiet(True)
+    snap = s.snapshot(max_age=0, check_port=True)
+    assert calls == [] and snap.busy and snap.hr_status == "printing"
+    s.set_quiet(False)
+    s.snapshot(max_age=0)
+    assert calls                                   # normal operation queries again
+
+
+def test_communication_flag_is_a_notice_not_an_error():
+    raw = bytearray(REAL)
+    raw[9] = 0x04            # "communication error" – set by the device after half-cut jobs
+    s = parse_status(bytes(raw))
+    assert s.errors == [] and [n.code for n in s.notices] == ["communication_error"]
+    raw[9] = 0x04 | 0x10     # + cover open: still blocks
+    assert [e.code for e in parse_status(bytes(raw)).errors] == ["cover_open"]

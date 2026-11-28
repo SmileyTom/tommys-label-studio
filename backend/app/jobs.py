@@ -108,8 +108,6 @@ class PrintQueue:
         rows = rows or [{}]
         if len(rows) * options.copies > MAX_LABELS_PER_JOB:
             raise JobError(f"Maximal {MAX_LABELS_PER_JOB} Etiketten pro Auftrag", "too_many_labels")
-        if options.half_cut and not options.auto_cut:
-            raise JobError("Halbschnitt erfordert aktivierten automatischen Schnitt", "invalid_options")
         if options.mirror:
             raise JobError("Spiegeldruck ist nur für Spezialbänder gedacht und hier deaktiviert", "invalid_options")
         doc_dict = document.model_dump(mode="json")
@@ -210,8 +208,13 @@ class PrintQueue:
             if want.family == "tze" and have != want.status_width:
                 raise JobError(f"Eingelegtes Band ({have or 'keins'} mm) passt nicht zum Etikett ({want.label}). "
                                "Bitte Kassette wechseln oder Etikett anpassen.", "tape_mismatch")
-            if document.high_res and snap.raster.media_type_code not in (0x01, 0x14):
-                raise JobError("Hohe Auflösung wird nur mit laminiertem Band unterstützt", "high_res_unsupported")
+            if document.high_res and snap.raster.media_type_code != 0x01:
+                # Manual (ESC i z): high-resolution printing is supported for laminated tape only. Verified on
+                # hardware: a tape reporting "Flexible ID" is rejected with extended error 1Dh, which then
+                # blocks the printer until it is acknowledged on the device.
+                raise JobError(f"Hohe Auflösung geht nur mit laminiertem TZe-Band – eingelegt ist "
+                               f"„{snap.raster.media_type or 'unbekannt'}“. Bitte in normaler Auflösung drucken.",
+                               "high_res_unsupported")
         return snap
 
     def _process(self, row: dict) -> str:
@@ -241,25 +244,38 @@ class PrintQueue:
             raise JobError(str(e), "validation")
 
         from .printer.transport import TransportError
+
+        def await_completion(drain) -> str:
+            # Network printing is one-way (manual 5.6). The printer must not receive status requests
+            # while it prints, so wait the estimated print time in silence (connection open, output
+            # drained), then poll sparsely until it is idle.
+            factor = 2 if document.high_res else 1
+            length_mm = sum(len(p) for p in pages) / factor / protocol.DPI * 25.4
+            estimate = 3.0 + 3.5 * len(pages) + length_mm / 25.0
+            self.printer.set_quiet(True)
+            try:
+                end = time.time() + estimate
+                while time.time() < end:
+                    drain()
+                    time.sleep(0.5)
+            finally:
+                self.printer.set_quiet(False)
+            if snap is None or not snap.snmp_ok:
+                return "sent"
+            deadline = time.time() + max(30.0, estimate)
+            while time.time() < deadline:
+                drain()
+                s = self.printer.snapshot(max_age=0, force=True)
+                if s.raster and s.raster.errors:
+                    raise JobError("Drucker meldet: " + "; ".join(e.message for e in s.raster.errors),
+                                   s.raster.errors[0].code)
+                if s.snmp_ok and not s.busy:
+                    return "done"
+                time.sleep(3.0)
+            return "sent"
+
         try:
-            self.printer.send(data, row["id"])
+            result = self.printer.send(data, row["id"], hold=await_completion)
         except TransportError as e:
             raise JobError(str(e), "transport")
-        if self.printer.dry_run_dir is not None:
-            return "done"
-
-        # Network printing is one-way (manual 5.6); completion is observed via SNMP.
-        if snap is None or not snap.snmp_ok:
-            return "sent"
-        time.sleep(1.5)
-        est = 5 + sum(len(p) for p in pages) / protocol.DPI * 25.4 / 20  # ~20 mm/s worst case + overhead
-        deadline = time.time() + max(20.0, est * 2)
-        while time.time() < deadline:
-            s = self.printer.snapshot(max_age=0)
-            if s.raster and s.raster.errors:
-                raise JobError("Drucker meldet: " + "; ".join(e.message for e in s.raster.errors),
-                               s.raster.errors[0].code)
-            if s.snmp_ok and not s.busy:
-                return "done"
-            time.sleep(1.0)
-        return "sent"
+        return "done" if self.printer.dry_run_dir is not None else result

@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Loader2, Pencil, RefreshCw, RotateCcw, XCircle, Ban, AlertTriangle, Send } from "lucide-react";
 import { api, uid } from "../lib/api";
 import { tapeOf, useEditor, useMeta } from "../lib/store";
-import type { Job, Settings } from "../lib/types";
-import { Field, NumberInput, Section, Toggle } from "../components/fields";
+import { cutFlags, cutModeOf, type Job, type Settings } from "../lib/types";
+import { Field, NumberInput, Section, Segmented, Toggle } from "../components/fields";
 
 const U = "unbekannt";
 
@@ -74,6 +74,7 @@ export default function PrinterPage({ onOpenEditor, onToast }: { onOpenEditor: (
             </div>
           </div>
           {r?.errors.map((e) => <p key={e.code} className="notice error">{e.message}</p>)}
+          {r?.notices?.map((e) => <p key={e.code} className="notice small" title="Vom Drucker gemeldet, blockiert aber nicht">Hinweis des Druckers: {e.message} (unkritisch)</p>)}
           <dl className="kv">
             <dt>Modell</dt><dd>{status?.device ?? r?.model ?? U}</dd>
             <dt>Seriennummer</dt><dd>{status?.serial ?? U}</dd>
@@ -187,8 +188,11 @@ function SettingsCard({ onToast }: { onToast: (m: string) => void }) {
         <p className="muted small">1 Punkt ≈ 0,07 mm · positiv = nach unten · Streifen ≈ 5 cm Band</p>
       </Section>
       <Section title="Standard beim Drucken">
-        <Toggle checked={D.auto_cut} onChange={(v) => setS({ ...s, defaults: { ...D, auto_cut: v } })} label="Automatisch schneiden" />
-        <Toggle checked={D.half_cut} onChange={(v) => setS({ ...s, defaults: { ...D, half_cut: v } })} label="Halbschnitt" />
+        <Field label="Schnitt" wide>
+          <Segmented value={cutModeOf(D.auto_cut, D.half_cut)} onChange={(m) => setS({ ...s, defaults: { ...D, ...cutFlags(m) } })}
+                     options={[{ value: "single", label: "Einzeln" }, { value: "tab", label: "Mit Lasche" },
+                               { value: "strip", label: "Streifen" }, { value: "none", label: "Ohne" }]} />
+        </Field>
         <Toggle checked={D.chain} onChange={(v) => setS({ ...s, defaults: { ...D, chain: v } })} label="Bandsparmodus (Kettendruck)" />
       </Section>
       <button className="btn primary" onClick={save} disabled={busy}>Speichern</button>

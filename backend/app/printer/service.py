@@ -67,12 +67,25 @@ class PrinterService:
         self.dry_run_dir = dry_run_dir
         self._cache: PrinterSnapshot | None = None
         self._lock = threading.Lock()
+        # While a job prints, no SNMP query must reach the printer: status requests during printing
+        # cause a "communication error" and re-prints (verified on hardware, see HARDWARE_NOTES).
+        self._quiet = False
 
     def update_settings(self, settings: PrinterSettings) -> None:
         self.settings = settings
         self._cache = None
 
-    def snapshot(self, max_age: float = 2.0, check_port: bool = False) -> PrinterSnapshot:
+    def set_quiet(self, quiet: bool) -> None:
+        self._quiet = quiet
+
+    def snapshot(self, max_age: float = 2.0, check_port: bool = False, force: bool = False) -> PrinterSnapshot:
+        if self._quiet and not force:
+            import copy
+            snap = copy.copy(self._cache) if self._cache else PrinterSnapshot(
+                host=self.settings.host, checked_at=time.time(), online=True)
+            snap.hr_status = "printing"
+            snap.message = "Druckt gerade – Status wird danach aktualisiert"
+            return snap
         with self._lock:
             if self._cache and time.time() - self._cache.checked_at < max_age and not check_port:
                 return self._cache
@@ -117,11 +130,27 @@ class PrinterService:
             snap.message = f"Drucker {s.host} ist nicht erreichbar – eingeschaltet und im Netzwerk?"
         return snap
 
-    def send(self, data: bytes, job_id: str) -> None:
+    def send(self, data: bytes, job_id: str, hold=None):
+        """Send a job and keep the connection open while `hold(drain)` waits for completion.
+
+        `hold` receives a callable that drains printer output; its return value is returned.
+        Without `hold`, waits (max. 60 s) until SNMP reports the printer idle again."""
         if self.dry_run_dir is not None:
             self.dry_run_dir.mkdir(parents=True, exist_ok=True)
             (self.dry_run_dir / f"{job_id}.bin").write_bytes(data)
-            return
+            return None
         s = self.settings
-        transport.send(s.host, data, s.port, timeout=15.0, bind_interface=s.bind_interface)
-        self._cache = None
+        with transport.Connection(s.host, s.port, bind_interface=s.bind_interface) as conn:
+            conn.send(data)
+            self._cache = None
+            if hold is not None:
+                return hold(conn.drain)
+            self.set_quiet(True)
+            try:
+                end = time.time() + 12
+                while time.time() < end:
+                    conn.drain()
+                    time.sleep(0.5)
+            finally:
+                self.set_quiet(False)
+            return None

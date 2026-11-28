@@ -71,3 +71,32 @@ Kettendruck / Hochauflösung) · `ESC i d` (Rand) · `M 02` · `G`/`Z`-Zeilen ·
   Der Duplikatschutz (gleiche `request_id`) wurde am echten System geprüft.
 - Kalibrierstreifen und Kontrolletikett: Nach der Korrektur der Pin-Zuordnung ist auf einem 12-mm-Band oben und unten
   gleich viel Rand.
+
+## Mehrfachdruck, Schnitt, Bandsparmodus, Auflösung (Hardwaretests 2026-11-28)
+
+Getestet mit einer No-Name-Kassette (12 mm, gold/weiß), die sich als „Flexible ID, weiß/schwarz“ meldet.
+
+| Funktion | Ergebnis |
+|---|---|
+| Mehrere Etiketten in einem Auftrag (Seriendruck, Exemplare) | ✅ |
+| Vollschnitt (`ESC i M` 40h) | ✅ jedes Etikett einzeln |
+| Vollschnitt + Halbschnitt (`ESC i K` 0Ch) | ✅ einzeln geschnitten, jeweils mit vorgeschnittener Abziehlasche |
+| Nur Halbschnitt (Autoschnitt aus) | ✅ zusammenhängender Streifen, Halbschnitt zwischen den Etiketten, am Ende ganz geschnitten |
+| Bandsparmodus (Kettendruck, `ESC i K` ohne Bit 3) | ✅ letztes Etikett bleibt im Gerät und kommt mit dem nächsten Auftrag heraus, ohne neuen Vorlauf |
+| Hohe Auflösung 360 × 720 dpi | ⚠️ mit diesem Band vom Drucker abgelehnt (erweiterter Fehler 1Dh), weil hohe Auflösung laut Doku nur auf laminiertem TZe-Band geht. Mit laminiertem Brother-Band **noch ungetestet**. |
+
+### Wichtige Erkenntnisse
+
+- **`PI_RECOVER` (ESC i z, Bit 7) führt zu Doppeldrucken.** Mit gesetztem Flag hat der Drucker Aufträge mehrfach
+  ausgegeben, wenn er sie für gestört hielt. Das Flag ist deshalb standardmäßig aus.
+- **Keine Statusabfragen während des Drucks.** Die Brother-Doku schreibt das vor, und auch SNMP-Abfragen während des
+  Drucks haben Fehler ausgelöst. Label Studio wartet die geschätzte Druckdauer ohne Abfragen ab.
+- **„Kommunikationsfehler“ nach Halbschnitt-Aufträgen ist harmlos.** Nach längeren Aufträgen mit Halbschnitt setzt
+  der Drucker dieses Bit, obwohl alles korrekt gedruckt ist und die LED grün bleibt. Das gilt auch, wenn während des
+  Drucks keine Abfragen stattfinden und der Auftrag formal einwandfrei ist (geprüft mit einem unabhängigen Parser).
+  Label Studio wertet es als Hinweis, nicht als Fehler.
+- **Fehler 1Dh (hohe Auflösung) blockiert das Gerät.** Oberste LED und Ein/Aus-Taste blinken orange. Ein
+  Software-Reset (Invalidate + Initialize) löscht den Fehler nicht, ein kurzer Druck auf die Ein/Aus-Taste schon.
+  Danach werden wartende Etiketten (auch ein im Bandsparmodus zurückgehaltenes) normal ausgegeben. Label Studio
+  lehnt hohe Auflösung deshalb vorab ab, wenn das Band nicht als laminiert (Medientyp 01h) gemeldet wird.
+- **Die TCP-Verbindung bleibt bis zum Druckende offen.** Das ist robuster, auch hinter dem Netzwerk-Proxy von Docker Desktop.

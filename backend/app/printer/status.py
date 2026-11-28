@@ -25,7 +25,8 @@ ERR2 = {
 }
 EXT_ERR = {
     0x10: ("fle_tape_end", "FLe-Band zu Ende"),
-    0x1D: ("high_res_error", "Hohe Auflösung/Entwurfsdruck mit diesem Band nicht möglich"),
+    0x1D: ("high_res_error", "Hohe Auflösung/Entwurfsdruck mit diesem Band nicht möglich – zum Quittieren "
+                             "die Ein/Aus-Taste am Drucker kurz drücken (LED blinkt orange)"),
     0x1E: ("adapter_error", "Netzteil wurde während des Drucks getrennt/verbunden"),
     0x21: ("incompatible_media", "Inkompatibles Schriftband"),
 }
@@ -54,6 +55,8 @@ TEXT_COLOR = {
     0x08: ("Schwarz", "#111111"), 0x0A: ("Gold", "#b8902f"), 0x62: ("Blau (F)", "#1f4fb8"),
     0xF0: ("Reinigung", None), 0xF1: ("Schablone", None), 0xFF: ("Inkompatibel", None),
 }
+NON_BLOCKING = {"communication_error"}
+
 BATTERY = {0x00: "Voll", 0x01: "Halb", 0x02: "Niedrig", 0x03: "Muss geladen werden", 0x04: "Netzteil"}
 
 
@@ -66,6 +69,7 @@ class PrinterError:
 @dataclass
 class RasterStatus:
     raw_hex: str
+    notices: list[PrinterError]
     model: str | None
     power: str | None
     errors: list[PrinterError]
@@ -91,12 +95,17 @@ def parse_status(raw: bytes) -> RasterStatus:
     if len(raw) != 32 or raw[0] != 0x80 or raw[1] != 0x20 or raw[2] != 0x42:
         raise ValueError("Kein gültiger Brother-Statusblock")
     errors = _flags(raw[8], ERR1) + _flags(raw[9], ERR2)
+    # Hardware finding: after jobs with half cut the printer sets "communication error" although
+    # everything printed correctly (LED stays green). It does not block printing -> notice only.
+    notices = [e for e in errors if e.code in NON_BLOCKING]
+    errors = [e for e in errors if e.code not in NON_BLOCKING]
     if raw[7]:
         errors.append(PrinterError(*EXT_ERR.get(raw[7], (f"ext_0x{raw[7]:02x}", f"Erweiterter Fehler 0x{raw[7]:02X}"))))
     tape = TAPE_COLOR.get(raw[24])
     text = TEXT_COLOR.get(raw[25])
     return RasterStatus(
         raw_hex=raw.hex(" "),
+        notices=notices,
         model=MODEL_CODES.get(raw[4]),
         power=BATTERY.get(raw[6]),
         errors=errors,
