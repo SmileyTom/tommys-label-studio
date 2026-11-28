@@ -17,6 +17,7 @@ from __future__ import annotations
 import ipaddress
 import itertools
 import json
+import re
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -88,6 +89,17 @@ def _host_ip(url: str | None) -> str:
         return ""
 
 
+def _is_private(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+
+
+# "<hostname> (AA:BB:CC:DD:EE:FF)": extra entries some integrations (e.g. Bluetooth) create for a device
+_TWIN_NAME = re.compile(r"^(?P<host>\S+) \((?P<mac>[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\)$")
+
+
 def _mac(dev: dict) -> str:
     for kind, value in dev.get("connections") or []:
         if kind == "mac":
@@ -131,6 +143,22 @@ def normalize(devices: list[dict], areas: list[dict], floors: list[dict], entiti
             groups.append([d])
     groups.extend(by_mac.values())
 
+    # merge "<hostname> (MAC)" twins into the device whose technical name is that hostname
+    by_tech_name: dict[str, list[dict]] = {}
+    for g in groups:
+        for d in g:
+            if d.get("name"):
+                by_tech_name.setdefault(d["name"].lower(), g)
+    merged: list[list[dict]] = []
+    for g in groups:
+        m = _TWIN_NAME.match(g[0].get("name_by_user") or g[0].get("name") or "") if len(g) == 1 else None
+        target = by_tech_name.get(m.group("host").lower()) if m else None
+        if target is not None and target is not g:
+            target.extend(g)
+        else:
+            merged.append(g)
+    groups = merged
+
     # configuration_url hosts shared by several *physical* devices point to a hub/controller
     host_count: dict[str, int] = {}
     for group in groups:
@@ -148,17 +176,20 @@ def normalize(devices: list[dict], areas: list[dict], floors: list[dict], entiti
             continue
         area_id = next((g.get("area_id") for g in group if g.get("area_id")), None)
         area = area_by_id.get(area_id) or {}
-        ip = hostname = ""
+        candidates: list[str] = []
+        hostname = ""
         for g in group:
             t = tracker.get(g["id"])
             if t:
-                ip = ip or str(t.get("ip") or "")
+                if t.get("ip"):
+                    candidates.append(str(t["ip"]))
                 hostname = hostname or str(t.get("host_name") or "")
         config_url = next((g.get("configuration_url") for g in group if g.get("configuration_url")), "") or ""
-        if not ip:
-            h = _host_ip(config_url)
-            if h and host_count.get(h, 0) == 1:
-                ip = h
+        h = _host_ip(config_url)
+        if h and host_count.get(h, 0) == 1:
+            candidates.append(h)
+        # a label wants the LAN address – e.g. a gateway's tracker reports its public WAN IP
+        ip = next((c for c in candidates if _is_private(c)), candidates[0] if candidates else "")
         if config_url and host_count.get(_host_ip(config_url), 0) > 1:
             config_url = ""    # controller URL, not this device's own page
 

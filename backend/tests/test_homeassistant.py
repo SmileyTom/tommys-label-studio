@@ -192,3 +192,16 @@ def test_api_not_configured(tmp_path, monkeypatch):
     with TestClient(create_app()) as c:
         assert c.get("/api/ha/status").json()["configured"] is False
         assert c.get("/api/ha/devices").status_code == 503
+
+
+def test_bluetooth_twin_is_merged_and_private_ip_preferred():
+    twin = {"id": "dev_ble", "name": "shellyplus1-08b61fd1499c (08:B6:1F:D1:49:9E)", "name_by_user": None,
+            "connections": [["bluetooth", "08:b6:1f:d1:49:9e"]], "identifiers": [["bluetooth", "x"]],
+            "disabled_by": None, "entry_type": None}
+    gw = {"id": "dev_gw", "name": "Gateway", "connections": [["mac", "aa:bb:cc:00:00:09"]], "identifiers": [],
+          "configuration_url": "http://192.168.1.254", "disabled_by": None, "entry_type": None, "config_entries": []}
+    ents = ENTITIES + [{"entity_id": "device_tracker.gw", "device_id": "dev_gw"}]
+    sts = STATES + [{"entity_id": "device_tracker.gw", "state": "home", "attributes": {"ip": "9.9.9.9"}}]
+    devs = {d.id: d for d in normalize(DEVICES + [twin, gw], AREAS, FLOORS, ents, sts, ENTRIES)}
+    assert "dev_ble" not in devs and "dev_ble" in devs["dev_shelly"].merged_ids
+    assert devs["dev_gw"].ip == "192.168.1.254"      # private LAN address beats the public WAN address
