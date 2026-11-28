@@ -10,6 +10,9 @@ services:
       LS_APP_NAME: ${LS_APP_NAME:-Label Studio}
       LS_PRINTER_HOST: ${LS_PRINTER_HOST:-}
       LS_API_TOKEN: ${LS_API_TOKEN:-}
+      LS_HA_URL: ${LS_HA_URL:-}
+      LS_HA_TOKEN: ${LS_HA_TOKEN:-}
+      LS_HA_PUBLIC_URL: ${LS_HA_PUBLIC_URL:-}
     volumes:
       - ./data:/data
     ports:

@@ -30,6 +30,7 @@
 | `render/engine.py` | Deterministischer Renderer: Dokument → 1-Bit-Druckbitmap und Vorschau | Pillow, qrcode, python-barcode |
 | `render/fonts.py` | Gebündelte Schriften (Variable Fonts), Icon-Font, Metriken | – |
 | `jobs.py` | Persistente Druckwarteschlange, Idempotenz, Vorabprüfung, Abschlussbeobachtung | – |
+| `integrations/homeassistant.py` | HA-WebSocket-Client (nur lesend), Zusammenführen doppelter Geräte über die MAC, Ableitung von IP/Link, Etikettenvariablen | websockets |
 | `api/routes.py` | REST-Endpunkte, OpenAPI | FastAPI |
 | `frontend/` | Editor (SVG-Interaktionsebene über der Server-Vorschau), Seiten, Zustand (zustand) | React, lucide-react |
 
@@ -67,10 +68,9 @@ statische Oberfläche aus und leitet `/labels/api/` an den internen API-Containe
 
 ## Erweiterbarkeit (Phase 4)
 
-**Home Assistant.** Die API ist schon vorbereitet: `POST /api/print` mit `template_id` + `variables`,
-Idempotenz über `request_id`, optionales Token (`LS_API_TOKEN`). Ein späterer Endpunkt
-`POST /api/integrations/homeassistant/devices` kann HA-Geräte (Name, Raum/Area, IP, MAC, Typ, Konfigurations-URL) auf die
-Platzhalter der Vorlage „Smart-Home-Gerät“ abbilden. Dafür braucht es keine Änderung an Engine oder Protokoll.
+**Home Assistant (umgesetzt).** `integrations/homeassistant.py` liest die Register per WebSocket und bildet Geräte auf
+Platzhalter ab. Engine und Protokoll mussten dafür nicht geändert werden, ein Geräteetikett ist ein normaler
+Seriendruck mit `rows`. Details: [HOME_ASSISTANT.md](HOME_ASSISTANT.md).
 
 **KI-gestützte Etiketten.** Das Dokumentmodell ist ein kleines, validiertes JSON-Schema (Pydantic → JSON Schema).
 Ein LLM kann daraus **editierbare Elemente** erzeugen statt Bilder. Geplanter Ablauf:

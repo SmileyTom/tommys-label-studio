@@ -475,3 +475,76 @@ def delete_asset(aid: str, s: AppState = Depends(state)):
         raise HTTPException(404)
     (s.config.upload_dir / f"{aid}.png").unlink(missing_ok=True)
     s.queue.asset_loader.cache_clear()
+
+
+# =========================================================================== Home Assistant
+
+def _ha(s: AppState):
+    if not s.ha or not s.ha.configured:
+        raise HTTPException(503, {"message": "Home Assistant ist nicht eingerichtet. LS_HA_URL und LS_HA_TOKEN "
+                                             "in der Konfiguration setzen.", "code": "ha_not_configured"})
+    return s.ha
+
+
+@router.get("/ha/status", tags=["homeassistant"], summary="Ist Home Assistant eingerichtet und erreichbar?")
+def ha_status(s: AppState = Depends(state)):
+    if not s.ha or not s.ha.configured:
+        return {"configured": False, "connected": False, "message": "Nicht eingerichtet (LS_HA_URL / LS_HA_TOKEN)"}
+    from ..integrations.homeassistant import HAError
+    try:
+        _, meta = s.ha.devices()
+        return {"configured": True, "connected": True, "url": s.config.ha_public_url or s.config.ha_url, **meta}
+    except HAError as e:
+        return {"configured": True, "connected": False, "url": s.config.ha_url, "message": str(e)}
+
+
+@router.get("/ha/devices", tags=["homeassistant"],
+            summary="Geräte aus Home Assistant mit Etikettenfeldern (Name, Raum, Typ, IP, MAC, Link)")
+def ha_devices(s: AppState = Depends(state), refresh: bool = False):
+    from ..integrations.homeassistant import HAError
+    try:
+        devs, meta = _ha(s).devices(refresh=refresh)
+    except HAError as e:
+        raise HTTPException(502, {"message": str(e), "code": "ha_error"})
+    return {"items": [d.to_dict() for d in devs], **meta}
+
+
+@router.get("/ha/devices/{device_id}", tags=["homeassistant"])
+def ha_device(device_id: str, s: AppState = Depends(state)):
+    from ..integrations.homeassistant import HAError
+    try:
+        return _ha(s).device(device_id).to_dict()
+    except HAError as e:
+        raise HTTPException(404, {"message": str(e), "code": "ha_device_not_found"})
+
+
+class HAPrintIn(BaseModel):
+    """Print labels for Home Assistant devices. Values come from HA; `overrides` win per field."""
+    device_ids: list[str] = Field(..., min_length=1, max_length=200)
+    template_id: str = "builtin-ha-device"
+    overrides: dict[str, Any] = Field(default_factory=dict)
+    copies: int = Field(1, ge=1, le=99)
+    auto_cut: bool | None = None
+    half_cut: bool | None = None
+    chain: bool | None = None
+    request_id: str | None = Field(None, max_length=80)
+    force: bool = False
+
+
+@router.post("/ha/print", tags=["homeassistant"], dependencies=write, status_code=202,
+             summary="Etiketten für Home-Assistant-Geräte drucken (z. B. aus einem HA-Skript)")
+def ha_print(body: HAPrintIn, s: AppState = Depends(state)):
+    from ..integrations.homeassistant import HAError
+    client = _ha(s)
+    rows = []
+    for did in body.device_ids:
+        try:
+            dev = client.device(did)
+        except HAError as e:
+            raise HTTPException(404, {"message": str(e), "code": "ha_device_not_found"})
+        rows.append({**dev.variables(), **{k: str(v) for k, v in body.overrides.items()}})
+    names = ", ".join(r["name"] for r in rows[:3]) + (" …" if len(rows) > 3 else "")
+    return print_label(PrintIn(template_id=body.template_id, rows=rows, copies=body.copies,
+                               auto_cut=body.auto_cut, half_cut=body.half_cut, chain=body.chain,
+                               request_id=body.request_id, force=body.force, source="homeassistant",
+                               title=f"HA: {names}"), s)

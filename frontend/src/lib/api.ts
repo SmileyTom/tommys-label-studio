@@ -1,5 +1,5 @@
 import type {
-  Asset, FontInfo, Job, LabelDocument, Preview, PrinterStatus, Settings, Tape, Template,
+  Asset, HADevice, HAStatus, FontInfo, Job, LabelDocument, Preview, PrinterStatus, Settings, Tape, Template,
 } from "./types";
 
 // Relative base: works at "/" and behind Apache under "/labels/".
@@ -87,6 +87,8 @@ export const api = {
       method: "POST", body: fd,
     });
   },
+  haStatus: () => request<HAStatus>("ha/status"),
+  haDevices: (refresh = false) => request<{ items: HADevice[]; version: string }>(`ha/devices${refresh ? "?refresh=true" : ""}`),
   assets: () => request<Asset[]>("assets"),
   assetUrl: (id: string) => `${BASE}assets/${id}`,
   uploadAsset: (file: Blob, name: string) => {

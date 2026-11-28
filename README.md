@@ -29,6 +29,8 @@ Druckerstatus liefert SNMP. Die App läuft komplett im eigenen Netz und funktion
   Kabel, Ordner, Haushalt, Inventar, QR-Codes …). Alle sind bearbeitbar, duplizierbar und haben Platzhalter.
 - **Seriendruck** aus CSV oder einer eingefügten Excel-/Numbers-Tabelle: Spalten werden automatisch zugeordnet,
   jedes Etikett erscheint in der Vorschau, alles geht als ein Druckauftrag raus.
+- **Home Assistant:** Geräte (Shelly, UniFi …) mit Name, Raum, Typ, IP, MAC und QR-Link zur Geräteverwaltung
+  direkt beschriften, in Label Studio oder per Skript aus Home Assistant. Siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 - **Drucker-Dashboard:** Status, Band, Farben, Fehler, Warteschlange, Verlauf, erneut drucken. Was der Drucker nicht
   meldet, steht dort als „unbekannt“; nichts wird geschätzt.
 - **REST-API** mit OpenAPI-Dokumentation, z. B. für Home Assistant. Direktlink zu einer Vorlage: `#/editor?vorlage=<id>`
@@ -80,6 +82,7 @@ docker build -t labelstudio:latest .          # API-Image
 |---|---|---|
 | `LS_APP_NAME` | `Label Studio` | Anzeigename der Instanz (Seitenleiste, Browser-Titel, Name auf dem Home-Bildschirm). Nur per Konfiguration änderbar, nicht in der App |
 | `LS_PRINTER_HOST` | leer | IP/Hostname des Druckers (auch in der App einstellbar) |
+| `LS_HA_URL` / `LS_HA_TOKEN` (`_FILE`) / `LS_HA_PUBLIC_URL` | leer | Optionale Home-Assistant-Anbindung, siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) |
 | `LS_DATA_DIR` | `./data` | SQLite-Datenbank und Grafiken |
 | `LS_API_TOKEN` | leer | Wenn gesetzt, brauchen schreibende Endpunkte `Authorization: Bearer <token>` oder `X-API-Key`. Die Web-UI fragt einmal danach. |
 | `LS_ROOT_PATH` | leer | z. B. `/labels` hinter einem Reverse Proxy (für `/labels/api/docs`) |
@@ -133,20 +136,12 @@ curl -X POST http://HOST:8090/api/print -H 'Content-Type: application/json' -d '
 | POST | `/api/batch/parse-csv` | CSV einlesen (Trennzeichen und Kodierung automatisch) |
 | GET POST DELETE | `/api/assets[/{id}]` | Grafiken und Logos |
 | GET PUT | `/api/settings` | Drucker-Adresse, Standardoptionen |
+| GET / POST | `/api/ha/devices` · `/api/ha/print` | Home-Assistant-Geräte lesen / Geräteetiketten drucken |
 
 ### Beispiel: Home Assistant
 
-```yaml
-rest_command:
-  label_print:
-    url: "http://LABEL-STUDIO-HOST:8090/api/print"
-    method: POST
-    content_type: "application/json"
-    payload: >
-      {"template_id": "builtin-smarthome", "request_id": "{{ request_id }}",
-       "variables": {"name": "{{ name }}", "raum": "{{ raum }}", "typ": "{{ typ }}",
-                     "ip": "{{ ip }}", "mac": "{{ mac }}", "url": "{{ url }}"}}
-```
+Ein HA-Skript mit Geräteauswahl, das über `POST /api/ha/print` ein Etikett für das gewählte Gerät druckt (Name, Raum,
+IP, MAC usw. holt Label Studio selbst aus HA): siehe [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
 ## Druckverhalten
 
@@ -176,7 +171,6 @@ Protokoll- und Geräteerkenntnisse: [docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES
 
 ## Geplant
 
-- Home-Assistant-Integration: Geräte (Shelly, UniFi …) mit Name, Raum, IP, MAC und QR-Link automatisch beschriften
 - KI-gestützte Etiketten aus Beschreibungen in natürlicher Sprache, als bearbeitbare Elemente statt fertiger Bilder
 
 ## Lizenz

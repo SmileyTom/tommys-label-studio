@@ -9,6 +9,7 @@ from PIL import Image
 
 from .config import Config
 from .db import Database, now
+from .integrations.homeassistant import HAClient
 from .jobs import PrintQueue
 from .printer.service import PrinterService, PrinterSettings
 from .templates_seed import TEMPLATES
@@ -25,6 +26,7 @@ class AppState:
     db: Database
     printer: PrinterService
     queue: PrintQueue
+    ha: HAClient | None = None
 
     def settings(self) -> dict:
         s = {k: {**v, **(self.db.get_setting(k) or {})} for k, v in DEFAULT_SETTINGS.items()}

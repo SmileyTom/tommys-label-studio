@@ -222,6 +222,16 @@ TEMPLATES = [
             T("{{raum}} · {{ip}}", 11.2, 6.6, 36, 3.9, size=7, weight=500),
         ], {"name": "Shelly Dimmer 2", "raum": "Flur", "ip": "192.168.1.162"})),
 
+    tpl("ha-device", "Home-Assistant-Gerät", "Smart Home",
+        "Für den Gerätedruck aus Home Assistant: Name, Raum · Typ, IP · MAC und QR-Code zur Geräteverwaltung (12 mm).",
+        doc("12", [
+            T("{{name}}", 2.2, 0.9, 40, 4.6, size=10, weight=700),
+            T("{{raum}} · {{typ}}", 2.2, 5.4, 40, 2.9, size=6, weight=500),
+            T("{{ip}}  {{mac}}", 2.2, 8.2, 40, 2.8, size=5.5, font="JetBrains Mono"),
+            Q("{{url}}", 43.4, 1.25, 9.9, ecc="L"),
+        ], {"name": "Shelly Plus 1PM", "raum": "Wohnzimmer", "typ": "Shelly Plus 1PM", "ip": "192.168.1.151",
+            "mac": "C4:5B:BE:12:34:56", "url": "http://192.168.1.151"})),
+
     # ---------------------------------------------------------------- Kabelbeschriftungen
     tpl("cable-flag", "Kabelfahne", "Kabelbeschriftungen",
         "Text an beiden Enden, Mitte wird um das Kabel gelegt (Wickelbereich 20 mm).",

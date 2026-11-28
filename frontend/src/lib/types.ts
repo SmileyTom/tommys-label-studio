@@ -205,6 +205,35 @@ export interface Settings {
   defaults: { tape: string; margin_mm: number; auto_cut: boolean; half_cut: boolean; chain: boolean };
 }
 
+export interface HADevice {
+  id: string;
+  name: string;
+  area: string;
+  floor: string;
+  manufacturer: string;
+  model: string;
+  firmware: string;
+  serial: string;
+  mac: string;
+  ip: string;
+  hostname: string;
+  url: string;
+  ha_url: string;
+  integrations: string[];
+  labels: string[];
+  merged_ids: string[];
+  variables: Record<string, string>;
+}
+
+export interface HAStatus {
+  configured: boolean;
+  connected: boolean;
+  url?: string;
+  version?: string;
+  device_count?: number;
+  message?: string;
+}
+
 export interface Asset {
   id: string;
   filename: string;

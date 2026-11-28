@@ -16,6 +16,7 @@ from .config import load_config
 from .db import Database
 from .jobs import PrintQueue
 from .printer.service import PrinterService, PrinterSettings
+from .integrations.homeassistant import HAClient, HASettings
 from .state import AppState, make_asset_loader, seed_templates
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -31,7 +32,9 @@ def create_app() -> FastAPI:
         printer = PrinterService(PrinterSettings(host=config.default_printer_host),
                                  dry_run_dir=config.data_dir / "dryrun" if config.dry_run else None)
         queue = PrintQueue(db, printer, make_asset_loader(config))
-        st = AppState(config=config, db=db, printer=printer, queue=queue)
+        ha = HAClient(HASettings(config.ha_url, config.ha_token, config.ha_public_url or None)
+                      if config.ha_url and config.ha_token else None)
+        st = AppState(config=config, db=db, printer=printer, queue=queue, ha=ha)
         st.apply_printer_settings()
         app.state.ls = st
         queue.start()

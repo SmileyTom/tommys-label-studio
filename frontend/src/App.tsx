@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { LayoutTemplate, PenTool, Printer, Rows3 } from "lucide-react";
+import { House, LayoutTemplate, PenTool, Printer, Rows3 } from "lucide-react";
 import EditorPage from "./pages/EditorPage";
 import TemplatesPage from "./pages/TemplatesPage";
 import BatchPage from "./pages/BatchPage";
 import PrinterPage from "./pages/PrinterPage";
+import DevicesPage from "./pages/DevicesPage";
 import { api } from "./lib/api";
 import { tapeOf, useEditor, useMeta } from "./lib/store";
 import type { Template } from "./lib/types";
 
-type Route = "editor" | "vorlagen" | "serie" | "drucker";
+type Route = "editor" | "vorlagen" | "serie" | "geraete" | "drucker";
 const ROUTES: { id: Route; label: string; icon: React.ReactNode }[] = [
   { id: "editor", label: "Editor", icon: <PenTool size={19} /> },
   { id: "vorlagen", label: "Vorlagen", icon: <LayoutTemplate size={19} /> },
   { id: "serie", label: "Seriendruck", icon: <Rows3 size={19} /> },
+  { id: "geraete", label: "Geräte", icon: <House size={19} /> },
   { id: "drucker", label: "Drucker", icon: <Printer size={19} /> },
 ];
 
@@ -137,6 +139,7 @@ export default function App() {
         {route === "vorlagen" && <TemplatesPage onOpen={() => go("editor")} onToast={showToast}
                                                 onBatch={(t) => { setBatchTemplate(t); go("serie"); }} />}
         {route === "serie" && <BatchPage initialTemplate={batchTemplate} />}
+        {route === "geraete" && <DevicesPage onOpenEditor={() => go("editor")} />}
         {route === "drucker" && <PrinterPage onOpenEditor={() => go("editor")} onToast={showToast} />}
       </main>
       <datalist id="categories">
