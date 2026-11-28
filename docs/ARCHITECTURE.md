@@ -42,7 +42,7 @@ die Engine kennt keinen Drucker, und das Protokollmodul kennt keine Etiketten, s
 **Eigene Protokollimplementierung statt Bibliothek.** Grundlage ist die Brother-Raster-Referenz v1.02 für die
 P900-Serie, geprüft am echten Gerät. `nbuchwitz/ptouch` (LGPL) und `py-brotherlabel` (GPL-3) dienten als Gegenprobe.
 Gründe: keine GPL-Abhängigkeit, volle Kontrolle über Validierung und Warteschlange, und `py-brotherlabel` setzt das
-Bild 16 Pins versetzt. Der reale Testdruck bestätigt die Zuordnung aus der Doku.
+Bild 16 Pins anders. Ein Kalibrierdruck hat gezeigt, dass `py-brotherlabel` richtig liegt: Das Bild beginnt an dem Rand, den die Brother-Tabelle „right margin“ nennt (siehe HARDWARE_NOTES).
 
 **Status per SNMP.** Über TCP 9100 beantwortet der PT-P900W `ESC i S` nicht, das Netzwerkdrucken ist einseitig
 (Doku 5.6). Denselben 32-Byte-Block liefert die Brother-MIB unter `1.3.6.1.4.1.2435.3.3.9.1.6.1.0`.

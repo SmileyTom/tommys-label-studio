@@ -142,3 +142,16 @@ def test_app_name_from_config(tmp_path, monkeypatch):
         assert c.get("/api/app").json()["name"] == "Meine Etiketten"
         # read-only: there is no endpoint to change it
         assert c.put("/api/app", json={"name": "x"}).status_code == 405
+
+
+def test_vertical_offset_setting_and_calibration(client, tmp_path):
+    s = client.put("/api/settings", json={"printer": {"vertical_offset": 8}}).json()
+    assert s["printer"]["vertical_offset"] == 8
+    assert client.app.state.ls.queue.pin_shift == 8
+    assert client.put("/api/settings", json={"printer": {"vertical_offset": 99}}).status_code == 422
+    r = client.post("/api/printer/calibrate", json={}).json()
+    assert r["shifts"] == [0, 4, 8, 12, 16, 20, 24] and r["current"] == 8
+    assert (tmp_path / "dryrun" / "calibration.bin").read_bytes().endswith(b"\x1a")
+    # a normal print job now uses the calibrated band
+    job = client.post("/api/print", json={"document": DOC, "force": True}).json()["job"]
+    assert wait_job(client, job["id"])["status"] == "done"

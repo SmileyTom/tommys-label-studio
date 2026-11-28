@@ -65,8 +65,8 @@ def test_raster_pin_mapping(key):
     lines = p.bitmap_to_raster_lines(img, t)
     v0 = int.from_bytes(lines[0], "big")
     v1 = int.from_bytes(lines[1], "big")
-    assert v0 == 1 << (p.TOTAL_PINS - 1 - t.left_pins)
-    assert v1 == 1 << (p.TOTAL_PINS - 1 - (t.left_pins + t.print_dots - 1))
+    assert v0 == 1 << (p.TOTAL_PINS - 1 - t.right_pins)
+    assert v1 == 1 << (p.TOTAL_PINS - 1 - (t.right_pins + t.print_dots - 1))
     assert lines[2] == bytes(70)
 
 
@@ -138,12 +138,45 @@ def test_validation_rejects_bad_input():
 
 
 def test_phase1_job_is_reproduced_byte_for_byte():
-    """The physically confirmed Phase-1 test label must still produce the identical job."""
+    """The Phase-1 job was built with the 'left margin' offset (16 dots higher than correct); with a
+    shift of -16 the current code must still reproduce it byte for byte."""
     here = os.path.dirname(__file__)
     png = os.path.join(here, "..", "..", "phase1", "out", "test001.png")
     binf = os.path.join(here, "..", "..", "phase1", "out", "test001.bin")
     if not os.path.exists(png):
         pytest.skip("phase-1 artefacts not present")
     t = p.TAPES["12"]
-    lines = p.bitmap_to_raster_lines(Image.open(png).convert("1"), t)
-    assert p.build_job([lines], t, p.JobOptions(margin_dots=14)) == open(binf, "rb").read()
+    lines = p.bitmap_to_raster_lines(Image.open(png).convert("1"), t, -16)
+    assert p.build_job([lines], t, p.JobOptions(margin_dots=14, pin_shift=-16)) == open(binf, "rb").read()
+
+
+def test_pin_shift_moves_print_band():
+    t = p.TAPES["12"]
+    img = Image.new("1", (60, t.print_dots), 1)
+    img.putpixel((0, 0), 0)
+    for shift in (-8, 0, 8):
+        v = int.from_bytes(p.bitmap_to_raster_lines(img, t, shift)[0], "big")
+        assert v == 1 << (p.TOTAL_PINS - 1 - (t.right_pins + shift))
+    with pytest.raises(ValueError):
+        p.bitmap_to_raster_lines(img, t, 99)
+
+
+def test_validation_follows_the_shift():
+    t = p.TAPES["12"]
+    img = Image.new("1", (80, t.print_dots), 0)         # fully black band
+    shifted = p.bitmap_to_raster_lines(img, t, 8)
+    p.build_job([shifted], t, p.JobOptions(pin_shift=8))   # consistent -> ok
+    with pytest.raises(p.JobValidationError):
+        p.build_job([shifted], t, p.JobOptions(pin_shift=0))   # would print outside the band
+
+
+def test_calibration_strip_has_one_block_per_shift():
+    t = p.TAPES["12"]
+    shifts = [-8, -4, 0, 4, 8, 12, 16]
+    lines = p.calibration_lines(t, shifts)
+    seg, gap = p.mm_to_dots(5), p.mm_to_dots(2)
+    assert len(lines) == len(shifts) * seg + (len(shifts) - 1) * gap
+    for i, shift in enumerate(shifts):
+        first = int.from_bytes(lines[i * (seg + gap)], "big")    # column at the block's left edge: all band dots
+        expected = ((1 << t.print_dots) - 1) << (p.TOTAL_PINS - (t.right_pins + shift) - t.print_dots)
+        assert first == expected

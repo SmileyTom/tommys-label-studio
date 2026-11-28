@@ -59,6 +59,7 @@ export const api = {
   iconUrl: (name: string, size = 48) => `${BASE}icons/${name}.png?size=${size}`,
   status: (refresh = false) => request<PrinterStatus>(`printer/status${refresh ? "?refresh=true" : ""}`),
   settings: () => request<Settings>("settings"),
+  calibrate: (shifts?: number[]) => post<{ shifts: number[]; current: number; length_mm: number }>("printer/calibrate", { shifts }),
   saveSettings: (s: Partial<Settings>) => request<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
   preview: (document: LabelDocument, variables: Record<string, string> = {}, scale = 3, signal?: AbortSignal) =>
     request<Preview>("render/preview", { method: "POST", body: JSON.stringify({ document, variables, scale }), signal }),

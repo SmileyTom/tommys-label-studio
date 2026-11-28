@@ -15,7 +15,8 @@ from .printer.service import PrinterService, PrinterSettings
 from .templates_seed import TEMPLATES
 
 DEFAULT_SETTINGS = {
-    "printer": {"host": None, "port": 9100, "snmp_community": "public", "bind_interface": None},
+    "printer": {"host": None, "port": 9100, "snmp_community": "public", "bind_interface": None,
+                "vertical_offset": 0},
     "defaults": {"tape": "12", "margin_mm": 2.0, "auto_cut": True, "half_cut": False, "chain": False},
 }
 
@@ -36,6 +37,7 @@ class AppState:
 
     def apply_printer_settings(self) -> None:
         p = self.settings()["printer"]
+        self.queue.pin_shift = int(p.get("vertical_offset") or 0)
         self.printer.update_settings(PrinterSettings(host=p["host"], port=int(p["port"]),
                                                      snmp_community=p["snmp_community"],
                                                      bind_interface=p["bind_interface"] or None))

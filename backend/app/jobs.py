@@ -79,6 +79,7 @@ class PrintQueue:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self.current: str | None = None
+        self.pin_shift = 0          # calibration offset across the tape (dots), from settings
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -229,13 +230,13 @@ class PrintQueue:
                 res = engine.render(document, r, self.asset_loader, strict=True)
             except engine.RenderError as e:
                 raise JobError(str(e), "render_error")
-            lines = protocol.bitmap_to_raster_lines(res.bitmap, tape)
+            lines = protocol.bitmap_to_raster_lines(res.bitmap, tape, self.pin_shift)
             margin = res.margin_dots
             pages.extend([lines] * opts.copies)
         try:
             data = protocol.build_job(pages, tape, protocol.JobOptions(
                 auto_cut=opts.auto_cut, half_cut=opts.half_cut, chain=opts.chain, high_res=document.high_res,
-                margin_dots=margin or protocol.MIN_MARGIN_DOTS, compress=True))
+                margin_dots=margin or protocol.MIN_MARGIN_DOTS, compress=True, pin_shift=self.pin_shift))
         except protocol.JobValidationError as e:
             raise JobError(str(e), "validation")
 

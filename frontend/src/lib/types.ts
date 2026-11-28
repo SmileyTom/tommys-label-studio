@@ -201,7 +201,7 @@ export interface Job {
 }
 
 export interface Settings {
-  printer: { host: string; port: number; snmp_community: string; bind_interface: string | null };
+  printer: { host: string; port: number; snmp_community: string; bind_interface: string | null; vertical_offset: number };
   defaults: { tape: string; margin_mm: number; auto_cut: boolean; half_cut: boolean; chain: boolean };
 }
 

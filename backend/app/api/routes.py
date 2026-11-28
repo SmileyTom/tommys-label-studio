@@ -116,6 +116,55 @@ def printer_status(s: AppState = Depends(state), refresh: bool = False):
     return d
 
 
+class CalibrateIn(BaseModel):
+    shifts: list[int] | None = Field(None, max_length=9, description="Zu testende Versätze in Punkten; "
+                                     "Standard: aktueller Wert -8 … +16 in 4er-Schritten")
+
+
+@router.post("/printer/calibrate", tags=["printer"], dependencies=write,
+             summary="Kalibrierstreifen drucken (vertikale Lage des Druckbilds auf dem Band)")
+def calibrate(body: CalibrateIn, s: AppState = Depends(state)):
+    from ..printer.transport import TransportError
+    current = int(s.settings()["printer"].get("vertical_offset") or 0)
+    shifts = body.shifts or [current + d for d in (-8, -4, 0, 4, 8, 12, 16)]
+    if any(abs(x) > protocol.MAX_PIN_SHIFT for x in shifts):
+        raise HTTPException(422, {"message": f"Versätze müssen zwischen ±{protocol.MAX_PIN_SHIFT} liegen"})
+    if s.queue.current:
+        raise HTTPException(409, {"message": "Es wird gerade gedruckt – bitte kurz warten"})
+    dry = s.printer.dry_run_dir is not None
+    snap = s.printer.snapshot(max_age=0)
+    if not snap.online and not dry:
+        raise HTTPException(503, {"message": snap.message or "Drucker nicht erreichbar"})
+    if snap.busy:
+        raise HTTPException(409, {"message": "Drucker ist beschäftigt"})
+    if snap.raster and snap.raster.errors:
+        raise HTTPException(409, {"message": "Drucker meldet: " + "; ".join(e.message for e in snap.raster.errors)})
+    tape = protocol.TAPES[snap.tape_key or s.settings()["defaults"]["tape"]]
+    lines = protocol.calibration_lines(tape, shifts)
+    data = _calibration_job(lines, tape)
+    try:
+        s.printer.send(data, "calibration")
+    except TransportError as e:
+        raise HTTPException(502, {"message": str(e)})
+    return {"shifts": shifts, "current": current, "tape": tape.key,
+            "length_mm": round(len(lines) / protocol.DPI * 25.4 + 4, 1)}
+
+
+def _calibration_job(lines: list[bytes], tape) -> bytes:
+    """Like build_job, but without the print-area check – the strip deliberately prints shifted bands."""
+    out = bytearray(protocol.cmd_invalidate() + protocol.cmd_initialize() + protocol.cmd_raster_mode())
+    out += protocol.cmd_print_information(len(lines), tape, 2)
+    out += protocol.cmd_various_mode(True) + protocol.cmd_cut_each(1) + protocol.cmd_advanced_mode()
+    out += protocol.cmd_margin(protocol.mm_to_dots(2)) + protocol.cmd_compression(True)
+    for line in lines:
+        if not any(line):
+            out += b"Z"
+        else:
+            c = protocol.packbits(line)
+            out += b"G" + len(c).to_bytes(2, "little") + c
+    return bytes(out + protocol.PRINT_FEED)
+
+
 # =========================================================================== settings
 
 class SettingsIn(BaseModel):
@@ -131,7 +180,15 @@ def get_settings(s: AppState = Depends(state)):
 @router.put("/settings", tags=["settings"], dependencies=write)
 def put_settings(body: SettingsIn, s: AppState = Depends(state)):
     if body.printer is not None:
-        p = {k: body.printer[k] for k in ("host", "port", "snmp_community", "bind_interface") if k in body.printer}
+        p = {k: body.printer[k] for k in ("host", "port", "snmp_community", "bind_interface", "vertical_offset")
+             if k in body.printer}
+        if "vertical_offset" in p:
+            try:
+                p["vertical_offset"] = int(p["vertical_offset"])
+            except (TypeError, ValueError):
+                raise HTTPException(422, {"message": "Versatz muss eine ganze Zahl sein"})
+            if abs(p["vertical_offset"]) > protocol.MAX_PIN_SHIFT:
+                raise HTTPException(422, {"message": f"Versatz muss zwischen -{protocol.MAX_PIN_SHIFT} und {protocol.MAX_PIN_SHIFT} liegen"})
         if "host" in p and not str(p["host"]).strip():
             raise HTTPException(422, {"message": "Drucker-Adresse darf nicht leer sein"})
         if "port" in p and not 1 <= int(p["port"]) <= 65535:

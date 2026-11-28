@@ -39,11 +39,19 @@ Weitere nützliche OIDs: `hrPrinterStatus` (1.3.6.1.2.1.25.3.5.1.1.1: 3 = idle, 
 Die Auflösung lässt sich nicht abfragen. Laut Doku: 360 × 360 dpi, optional 360 × 720 dpi (nur laminierte Bänder),
 Druckkopf mit 560 Pins, 70 Bytes pro Rasterzeile.
 
-## Pin-Zuordnung
+## Pin-Zuordnung (per Kalibrierdruck bestimmt)
 
 Die Bibliotheken `nbuchwitz/ptouch` und `masatomizuta/py-brotherlabel` setzen das Bild um **16 Pins** unterschiedlich.
-Der reale Testdruck bestätigt die Doku: Bildzeile 0 → Pin = *linker Rand* der Tabelle 2.3.5, wobei das MSB von Byte 0
-Pin 0 ist (12 mm: 197 / 150 / 213).
+Ein Kalibrierstreifen mit mehreren gegeneinander versetzten Feldern hat das geklärt: Mittig auf dem Band liegt das Bild
+nur, wenn Bildzeile 0 auf dem Pin liegt, den Tabelle 2.3.5 als **„right margin“** angibt (12 mm: Pin 213, nicht 197).
+Das MSB von Byte 0 ist Pin 0. Der Unterschied „right − left“ beträgt bei allen Bandbreiten genau 16, die Korrektur gilt
+also allgemein. `py-brotherlabel` verwendet dieselbe Zuordnung.
+
+Beim ersten Testdruck fiel das nicht auf, weil das Etikett rundum 16 Punkte Sicherheitsabstand hatte. Sichtbar wurde
+es erst bei Inhalten, die bis an den Rand reichen: oben weniger Rand als unten.
+
+Für Abweichungen einzelner Kassetten gibt es zusätzlich eine Feinjustierung (Einstellung „Vertikaler Versatz“,
+`POST /api/printer/calibrate` druckt den Kalibrierstreifen).
 
 ## Kompression
 
@@ -61,3 +69,5 @@ Kettendruck / Hochauflösung) · `ESC i d` (Rand) · `M 02` · `G`/`Z`-Zeilen ·
 - Testdruck #001 (Phase 1): Text auf 12 mm, korrekte Lage, nicht gespiegelt, automatischer Schnitt
 - Testdruck #002 (Phase 2): kompletter Weg über REST-API, Warteschlange und Renderer mit Symbol, zwei Schriften und QR-Code.
   Der Duplikatschutz (gleiche `request_id`) wurde am echten System geprüft.
+- Kalibrierstreifen und Kontrolletikett: Nach der Korrektur der Pin-Zuordnung ist auf einem 12-mm-Band oben und unten
+  gleich viel Rand.

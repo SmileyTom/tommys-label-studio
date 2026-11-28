@@ -3,7 +3,7 @@ import { CheckCircle2, Clock, Loader2, Pencil, RefreshCw, RotateCcw, XCircle, Ba
 import { api, uid } from "../lib/api";
 import { tapeOf, useEditor, useMeta } from "../lib/store";
 import type { Job, Settings } from "../lib/types";
-import { Field, Section, Toggle } from "../components/fields";
+import { Field, NumberInput, Section, Toggle } from "../components/fields";
 
 const U = "unbekannt";
 
@@ -148,6 +148,7 @@ function Swatch({ hex }: { hex?: string | null }) {
 function SettingsCard({ onToast }: { onToast: (m: string) => void }) {
   const [s, setS] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
+  const [calBusy, setCalBusy] = useState(false);
   useEffect(() => { api.settings().then(setS).catch(() => {}); }, []);
   if (!s) return <section className="card"><h2>Einstellungen</h2><p className="muted">Lade…</p></section>;
   const save = async () => {
@@ -155,6 +156,14 @@ function SettingsCard({ onToast }: { onToast: (m: string) => void }) {
     try { setS(await api.saveSettings(s)); onToast("Einstellungen gespeichert"); useMeta.getState().setMeta({ status: await api.status(true) }); }
     catch (e) { onToast((e as Error).message); }
     finally { setBusy(false); }
+  };
+  const calibrate = async () => {
+    setCalBusy(true);
+    try {
+      const r = await api.calibrate();
+      onToast(`Kalibrierstreifen gedruckt: ${r.shifts.map((x) => (x > 0 ? `+${x}` : x)).join(" / ")}`);
+    } catch (e) { onToast((e as Error).message); }
+    finally { setCalBusy(false); }
   };
   const P = s.printer, D = s.defaults;
   return (
@@ -165,6 +174,17 @@ function SettingsCard({ onToast }: { onToast: (m: string) => void }) {
           <Field label="RAW-Port"><input inputMode="numeric" value={P.port} onChange={(e) => setS({ ...s, printer: { ...P, port: +e.target.value || 9100 } })} /></Field>
           <Field label="SNMP-Community"><input value={P.snmp_community} onChange={(e) => setS({ ...s, printer: { ...P, snmp_community: e.target.value } })} /></Field>
         </div>
+      </Section>
+      <Section title="Kalibrierung">
+        <p className="muted small">Sitzt der Druck auf dem Band zu weit oben oder unten (z. B. bei Fremdkassetten), hier
+          nachjustieren. Der Kalibrierstreifen zeigt mehrere Felder mit unterschiedlichem Versatz – den Wert des Felds
+          mit gleich viel Rand oben und unten übernehmen.</p>
+        <div className="grid2">
+          <Field label="Vertikaler Versatz"><NumberInput value={P.vertical_offset ?? 0} min={-40} max={40} step={1} digits={0} unit="Pkt."
+                   onChange={(v) => setS({ ...s, printer: { ...P, vertical_offset: Math.round(v) } })} /></Field>
+          <Field label=" "><button className="btn" disabled={calBusy} onClick={calibrate}>Kalibrierstreifen drucken</button></Field>
+        </div>
+        <p className="muted small">1 Punkt ≈ 0,07 mm · positiv = nach unten · Streifen ≈ 5 cm Band</p>
       </Section>
       <Section title="Standard beim Drucken">
         <Toggle checked={D.auto_cut} onChange={(v) => setS({ ...s, defaults: { ...D, auto_cut: v } })} label="Automatisch schneiden" />

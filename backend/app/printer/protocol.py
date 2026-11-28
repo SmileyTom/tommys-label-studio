@@ -171,11 +171,27 @@ def unpackbits(data: bytes) -> bytes:
 
 # --------------------------------------------------------------------------- raster conversion
 
-def bitmap_to_raster_lines(img, tape: TapeSpec) -> list[bytes]:
+MAX_PIN_SHIFT = 40   # dots; fine adjustment across the tape (calibration)
+
+
+def _lead(tape: TapeSpec, shift: int) -> int:
+    if abs(shift) > MAX_PIN_SHIFT:
+        raise ValueError(f"Versatz {shift} außerhalb ±{MAX_PIN_SHIFT} Punkte")
+    # Hardware finding (calibration print, 2026-11-28): the band starts at the pin count the manual's
+    # table calls "right margin" – the image is centred only with that offset (16 dots more than the
+    # "left margin" for every tape width). py-brotherlabel uses the same mapping.
+    lead = tape.right_pins + shift
+    if lead < 0 or lead + tape.print_dots > TOTAL_PINS:
+        raise ValueError("Versatz schiebt den Druckbereich aus dem Druckkopf")
+    return lead
+
+
+def bitmap_to_raster_lines(img, tape: TapeSpec, shift: int = 0) -> list[bytes]:
     """Convert a 1-bit PIL image (x = along tape, y = across tape) into 70-byte raster lines.
 
-    The image height must equal the tape's printable dots. Image row 0 maps to pin `left_pins`
-    (MSB of byte 0 is pin 0). Mapping confirmed by the physical Phase-1 test print.
+    The image height must equal the tape's printable dots. Image row 0 maps to pin `right_pins + shift`
+    (MSB of byte 0 is pin 0). `shift` is a per-installation calibration: a positive value moves the
+    print image towards the lower tape edge (as seen in the editor), a negative value upwards.
     """
     if img.mode != "1":
         raise ValueError("bitmap must be mode '1'")
@@ -188,7 +204,7 @@ def bitmap_to_raster_lines(img, tape: TapeSpec) -> list[bytes]:
     raw = bytes(255 - b for b in col.tobytes())  # rows are padded to whole bytes, MSB first
     row_bytes = (col.width + 7) // 8
     lines = []
-    lead_bits = tape.left_pins
+    lead_bits = _lead(tape, shift)
     for r in range(col.height):
         row = int.from_bytes(raw[r * row_bytes:(r + 1) * row_bytes], "big")
         row >>= row_bytes * 8 - col.width          # drop padding bits
@@ -209,6 +225,7 @@ class JobOptions:
     margin_dots: int = MIN_MARGIN_DOTS   # always in 360-dpi dots
     compress: bool = True
     cut_each: int = 1
+    pin_shift: int = 0                   # calibration offset across the tape, in dots
 
 
 @dataclass
@@ -221,12 +238,12 @@ class JobValidationError(ValueError):
     pass
 
 
-def validate_page(lines: list[bytes], tape: TapeSpec, high_res: bool) -> None:
+def validate_page(lines: list[bytes], tape: TapeSpec, high_res: bool, shift: int = 0) -> None:
     factor = 2 if high_res else 1
     if not MIN_LENGTH_DOTS * factor <= len(lines) <= MAX_LENGTH_DOTS * factor:
         raise JobValidationError(
             f"Etikettlänge {dots_to_mm(len(lines) // factor):.1f} mm liegt außerhalb 4–1000 mm")
-    mask = ((1 << tape.print_dots) - 1) << (TOTAL_PINS - tape.left_pins - tape.print_dots)
+    mask = ((1 << tape.print_dots) - 1) << (TOTAL_PINS - _lead(tape, shift) - tape.print_dots)
     for i, line in enumerate(lines):
         if len(line) != BYTES_PER_LINE:
             raise JobValidationError(f"Rasterzeile {i} hat {len(line)} statt 70 Bytes")
@@ -246,7 +263,7 @@ def build_job(pages: list[list[bytes]], tape: TapeSpec, opts: JobOptions) -> byt
     out = bytearray(cmd_invalidate() + cmd_initialize())
     last_index = len(pages) - 1
     for i, lines in enumerate(pages):
-        validate_page(lines, tape, opts.high_res)
+        validate_page(lines, tape, opts.high_res, opts.pin_shift)
         page_kind = 2 if i == last_index else (0 if i == 0 else 1)
         out += cmd_raster_mode()
         out += cmd_print_information(len(lines), tape, page_kind)
@@ -267,3 +284,25 @@ def build_job(pages: list[list[bytes]], tape: TapeSpec, opts: JobOptions) -> byt
                 out += b"G" + struct.pack("<H", BYTES_PER_LINE) + line
         out += PRINT_FEED if i == last_index else PRINT
     return bytes(out)
+
+
+# --------------------------------------------------------------------------- calibration
+
+def calibration_lines(tape: TapeSpec, shifts: list[int], segment_mm: float = 5.0, gap_mm: float = 2.0) -> list[bytes]:
+    """One strip with a solid block per candidate shift, each exactly as tall as the printable band and
+    labelled (knocked out) with its shift value. The block with equal blank tape above and below is the
+    correct calibration."""
+    from PIL import Image, ImageDraw
+    from ..render import fonts
+    seg, gap = mm_to_dots(segment_mm), mm_to_dots(gap_mm)
+    lines: list[bytes] = []
+    for i, shift in enumerate(shifts):
+        img = Image.new("1", (seg, tape.print_dots), 0)          # 0 = black = dot
+        size = max(10, min(seg * 0.42, tape.print_dots * 0.45))
+        font = fonts.get_font("Inter", 700, False, size)
+        ImageDraw.Draw(img).text((seg / 2, tape.print_dots / 2), f"{shift:+d}" if shift else "0", font=font,
+                                 fill=1, anchor="mm")
+        lines += bitmap_to_raster_lines(img, tape, shift)
+        if i < len(shifts) - 1:
+            lines += [bytes(BYTES_PER_LINE)] * gap
+    return lines
