@@ -134,6 +134,19 @@ rest_command:
     payload: '{"device_ids": {{ device_ids | to_json }}, "request_id": "{{ request_id }}"}'
 ```
 
+## Label Studio als Dashboard in Home Assistant
+
+**Einstellungen → Dashboards → Dashboard hinzufügen → Webseite** und die Adresse von Label Studio eintragen. Die ganze
+App läuft dann im HA-Menü, auch in der Companion-App auf iPhone und iPad.
+
+Voraussetzung: Label Studio muss die Einbettung erlauben. Läuft es hinter einem Webserver, der global
+`X-Frame-Options: SAMEORIGIN` setzt, für den Pfad von Label Studio eine Ausnahme einrichten, die nur die HA-Adressen
+zulässt (`Content-Security-Policy: frame-ancestors …`, Vorlage in `deploy/apache/labelstudio.conf`). Ohne diese
+Ausnahme meldet der Browser „… hat die Verbindung abgelehnt“.
+
+Hinweis: Das Dashboard zeigt Label Studio nur, wenn das Gerät Label Studio selbst erreicht. Liegt Label Studio nur im
+lokalen Netz, funktioniert es unterwegs auch dann nicht, wenn Home Assistant von außen erreichbar ist.
+
 ## API
 
 | Methode | Pfad | Zweck |
